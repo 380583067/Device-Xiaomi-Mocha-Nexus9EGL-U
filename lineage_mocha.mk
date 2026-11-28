@@ -48,3 +48,9 @@ $(call inherit-product-if-exists, vendor/xiaomi-firmware/mocha/firmware.mk)
 # PRODUCT_PACKAGES_REMOVE; the only official way to drop an inherited module is
 # LOCAL_OVERRIDES_PACKAGES (main.mk:1217 module-overrides, declared by another
 # installed module), which is less obvious than fixing the source, hence the patch.
+
+# mocha: adb debugging must be available from first boot (no USB toggle
+# needed when the device is used headless / during porting)
+PRODUCT_PROPERTY_OVERRIDES += \
+    persist.sys.usb.config=adb,mtp \
+    ro.adb.secure=0
