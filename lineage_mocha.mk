@@ -54,3 +54,8 @@ $(call inherit-product-if-exists, vendor/xiaomi-firmware/mocha/firmware.mk)
 PRODUCT_PROPERTY_OVERRIDES += \
     persist.sys.usb.config=adb,mtp \
     ro.adb.secure=0
+
+# mocha 22.2: libbt-vendor is a Soong-only module (hardware/broadcom/libbt/
+# Android.bp) invisible to the kati-side EPPE check. Use the official
+# escape hatch instead of whitelisting per-module.
+TARGET_DISABLE_EPPE := true

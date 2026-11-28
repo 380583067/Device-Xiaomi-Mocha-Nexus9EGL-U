@@ -623,10 +623,7 @@ PRODUCT_PACKAGES += \
     android.hardware.thermal@1.0-service \
     thermalhal.tn8.xml
 
-# TimeKeep
-PRODUCT_PACKAGES += \
-    timekeep \
-    TimeKeep
+# TimeKeep: removed in LineageOS 22.2 (component no longer exists upstream)
 
 # USB HAL
 PRODUCT_PACKAGES += \
