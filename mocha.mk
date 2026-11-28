@@ -243,8 +243,11 @@ PRODUCT_PACKAGES += \
 #   -> converted to libfmjni/Android.bp (see that file's header)
 #   - FMRadio ships an MTK libfmjni that is incompatible with this chip
 #   -> BoardConfig.mk sets BOARD_HAVE_MTK_FM := true to drop its namespace
+# mocha 22.2: libfmjni dropped - upstream FMRadio ships an unconditional
+# Soong libfmjni (qcom/slsi/default, no MTK switch anymore) that collides
+# with our V4L2 backend. FM non-functional until the V4L2 jni is
+# reintegrated; keep the radio helpers.
 PRODUCT_PACKAGES += \
-    libfmjni \
     libfmradio.v4l2-fm \
     brcm-uim-sysfs \
     FMRadio
