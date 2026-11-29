@@ -45,15 +45,14 @@ PRODUCT_COMPRESSED_APEX := false
 # lights.tegra, libnvos -> ussrd) reference the legacy C++ runtime name
 # libstdc++.so. Ship the vendor variant plus the /vendor/lib/libstdc++.so
 # symlink, same as GuaiYiHu sfo (libshims/Android.bp install_symlink).
+# NOTE: libnetd_updatable.so deliberately has NO PRODUCT_PACKAGES entry: A15
+# builds it only for the tethering APEX (apex_available rejects the platform
+# variant for stub libraries), and that is how stock works - netd resolves it
+# from /apex/com.android.tethering/lib once linkerconfig runs with the APEXes
+# actually activated (uncompressed since the capex/dm-verity fix above).
 PRODUCT_PACKAGES += \
     libstdc++_vendor \
     mocha-libstdc++-link32
-
-# [2026-11-29 boot fix] /system/bin/netd (32-bit) DT_NEEDEDs libnetd_updatable.so,
-# but A15 builds that library only for the tethering APEX (apex_available), so
-# nothing lands in /system/lib and netd dies with CANNOT LINK, which restarts
-# zygote on every attempt. PRODUCT_PACKAGES installs the platform variant.
-PRODUCT_PACKAGES += libnetd_updatable
 
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/ld.config.txt:$(TARGET_COPY_OUT_SYSTEM)/etc/swcodec/ld.config.txt
