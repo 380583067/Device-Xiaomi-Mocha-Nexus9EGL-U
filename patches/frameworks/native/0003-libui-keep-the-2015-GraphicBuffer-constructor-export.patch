@@ -1,0 +1,62 @@
+From cba83878b48a12c75400e88402822ed3d49fa099 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Sun, 29 Nov 2026 21:32:40 +0800
+Subject: [PATCH] libui: keep the 2015 GraphicBuffer constructor exported
+
+hwcomposer.tegra.so (and libnvcap_video.so) call the 7-argument
+GraphicBuffer constructor _ZN7android13GraphicBufferC1EjjijjP13native_
+handleb on objects they allocate themselves; libui dropped that
+signature when layerCount was inserted after usage. The blob dlopen
+died with 'cannot locate symbol' and SurfaceFlinger/system_server
+crash-looped, so the device fell back to recovery.
+
+Bridge the old signature onto the surviving 8-argument constructor
+with a single layer count. This used to be the libshims_ui.so device
+shim preloaded via TARGET_LD_SHIM_LIBS; the Android 15 linker dropped
+LD_SHIM_LIBS support, so the bridge lives in libui now.
+
+Change-Id: Igraphicbufferlegacy20261129
+---
+ libs/ui/GraphicBuffer.cpp | 28 ++++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
+
+diff --git a/libs/ui/GraphicBuffer.cpp b/libs/ui/GraphicBuffer.cpp
+index b0c6e44..6e82a37 100644
+--- a/libs/ui/GraphicBuffer.cpp
++++ b/libs/ui/GraphicBuffer.cpp
+@@ -620,4 +620,32 @@ void GraphicBuffer::addDeathCallback(GraphicBufferDeathCallback deathCallback, v
+ 
+ // ---------------------------------------------------------------------------
+ 
++/*
++ * [mocha 2026-11-29] Legacy 2015 constructor bridge for the NVIDIA blobs.
++ *
++ * hwcomposer.tegra.so (and libnvcap_video.so) were built against
++ *
++ *   GraphicBuffer(w, h, format, usage, stride, handle, keepOwnership)
++ *   -> _ZN7android13GraphicBufferC1EjjijjP13native_handleb
++ *
++ * which libui dropped when the layer-count parameter was added. The blobs
++ * allocate the object themselves (operator new(128)) and call the constructor
++ * on it, so the exported member function must forward to the surviving
++ * 8-argument constructor with a single layer. Every buffer the blobs build
++ * here is a render target, i.e. single layered.
++ *
++ * This used to live in the device tree as libshims_ui.so preloaded through
++ * TARGET_LD_SHIM_LIBS, but the Android 15 linker dropped LD_SHIM_LIBS
++ * support, so the bridge moved into libui itself. The 128-byte allocation vs.
++ * the larger current object is the same known overflow-into-slack situation
++ * the shim had; see device/xiaomi/mocha/shims/libshims_ui.cpp for the history.
++ */
++extern "C" void _ZN7android13GraphicBufferC1EjjijjP13native_handleb(
++        GraphicBuffer* thiz, uint32_t inWidth, uint32_t inHeight, int inFormat,
++        uint32_t inUsage, uint32_t inStride, native_handle_t* inHandle,
++        bool keepOwnership) {
++    new (thiz) GraphicBuffer(inWidth, inHeight, static_cast<PixelFormat>(inFormat),
++            /* layerCount */ 1u, inUsage, inStride, inHandle, keepOwnership);
++}
++
+ }; // namespace android
+-- 
+2.53.0
+
