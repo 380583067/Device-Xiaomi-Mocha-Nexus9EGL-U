@@ -156,6 +156,35 @@ ndk::ScopedAStatus Power::closeSessionChannel(int32_t, int32_t) {
     return ndk::ScopedAStatus::ok();
 }
 
+/* Android 15 / power AIDL v6 additions. This board implements none of the
+ * features behind them: SupportInfo reports no support (which makes the
+ * framework skip these calls), headroom answers the "global" variant with
+ * zero, and composition updates are dropped. */
+ndk::ScopedAStatus Power::getSupportInfo(SupportInfo* _aidl_return) {
+    *_aidl_return = SupportInfo{};
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus Power::getCpuHeadroom(const CpuHeadroomParams&,
+                                         CpuHeadroomResult* _aidl_return) {
+    *_aidl_return = CpuHeadroomResult{};
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus Power::getGpuHeadroom(const GpuHeadroomParams&,
+                                         GpuHeadroomResult* _aidl_return) {
+    *_aidl_return = GpuHeadroomResult{};
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus Power::sendCompositionData(const std::vector<CompositionData>&) {
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus Power::sendCompositionUpdate(const CompositionUpdate&) {
+    return ndk::ScopedAStatus::ok();
+}
+
 void Power::setInteractive(bool interactive) {
     /* Whether anything is being shown to anyone.
      *

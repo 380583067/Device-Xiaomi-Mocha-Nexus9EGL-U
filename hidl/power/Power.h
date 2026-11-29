@@ -50,6 +50,17 @@ class Power : public BnPower {
                                          ChannelConfig* _aidl_return) override;
     ndk::ScopedAStatus closeSessionChannel(int32_t tgid, int32_t uid) override;
 
+    /* Android 15 / power AIDL v6 additions. None of these features are
+     * implemented on this board: report no support and ignore the calls. */
+    ndk::ScopedAStatus getSupportInfo(SupportInfo* _aidl_return) override;
+    ndk::ScopedAStatus getCpuHeadroom(const CpuHeadroomParams& params,
+                                      CpuHeadroomResult* _aidl_return) override;
+    ndk::ScopedAStatus getGpuHeadroom(const GpuHeadroomParams& params,
+                                      GpuHeadroomResult* _aidl_return) override;
+    ndk::ScopedAStatus sendCompositionData(
+            const std::vector<CompositionData>& data) override;
+    ndk::ScopedAStatus sendCompositionUpdate(const CompositionUpdate& update) override;
+
   private:
     /* What a hint means on this board. */
     void setInteractive(bool interactive);
