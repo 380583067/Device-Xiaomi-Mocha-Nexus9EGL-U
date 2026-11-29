@@ -1,0 +1,66 @@
+From 78ae09a9332f45564daaf2ef6c57571e4ae93b9d Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Sun, 29 Nov 2026 19:48:07 +0800
+Subject: [PATCH] libcutils: export the legacy android_atomic_* symbols again
+
+The cutils/atomic.h helpers became header-only static inline in newer
+Android releases and libcutils stopped exporting them. Old 32-bit
+vendor blobs (Tegra K1 hwcomposer.tegra.so, gralloc.nvgpu.so,
+libnvgr.so) link libcutils and resolve android_atomic_inc,
+android_atomic_dec, android_atomic_acquire_load,
+android_atomic_acquire_store and android_atomic_release_store
+dynamically; on this tree every vendor HAL died with 'cannot locate
+symbol android_atomic_*' because the blobs were previously served by
+linker shim libraries, whose LD_SHIM_LIBS support no longer exists in
+the Android 15 linker.
+
+Compile cutils/atomic.h with ANDROID_ATOMIC_INLINE forced to empty so
+the definitions materialize out-of-line with external linkage in
+libcutils itself. In-tree callers keep their static inline copies.
+
+Change-Id: Iatomiccompat20261129
+---
+ libcutils/Android.bp      |  1 +
+ libcutils/atomic_compat.c | 18 ++++++++++++++++++
+ 2 files changed, 19 insertions(+)
+ create mode 100644 libcutils/atomic_compat.c
+
+diff --git a/libcutils/Android.bp b/libcutils/Android.bp
+index ec9b754..b4cf333 100644
+--- a/libcutils/Android.bp
++++ b/libcutils/Android.bp
+@@ -145,6 +145,7 @@ cc_library {
+     defaults: ["libcutils_defaults"],
+     double_loadable: true,
+     srcs: [
++        "atomic_compat.c",
+         "config_utils.cpp",
+         "iosched_policy.cpp",
+         "load_file.cpp",
+diff --git a/libcutils/atomic_compat.c b/libcutils/atomic_compat.c
+new file mode 100644
+index 0000000..2ba5531
+--- /dev/null
++++ b/libcutils/atomic_compat.c
+@@ -0,0 +1,18 @@
++/*
++ * [mocha 2026-11-29] Force out-of-line, externally visible definitions of the
++ * legacy android_atomic_* helpers.
++ *
++ * Since Android 12 the cutils/atomic.h helpers are header-only static inline
++ * functions and nothing exports them, but old 32-bit vendor blobs (Tegra K1
++ * hwcomposer.tegra.so, gralloc.nvgpu.so, libnvgr.so, ...) resolve them
++ * dynamically from libcutils and abort with "cannot locate symbol
++ * android_atomic_*" when they are missing. Defining ANDROID_ATOMIC_INLINE to
++ * empty turns the header definitions into external-linkage functions inside
++ * this translation unit, restoring the pre-12 exported ABI.
++ *
++ * Compiled as C (atomic.h has no extern "C" guards, so a C++ TU would mangle
++ * the names). In-tree callers are unaffected: they still compile the static
++ * inline bodies of their own translation units and never see these symbols.
++ */
++#define ANDROID_ATOMIC_INLINE
++#include <cutils/atomic.h>
+-- 
+2.53.0
+
