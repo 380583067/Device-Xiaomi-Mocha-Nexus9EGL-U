@@ -7,34 +7,34 @@
 #
 # The directory layout stays <repo path>/NNNN-<slug>.patch because that is what
 # decides where a patch applies; the category is only a grouping for humans and
-# for selective runs such as: check.sh --category camera
+# for selective runs such as: check.sh --category bpf
 
-camera    hardware/interfaces
-media     frameworks/av
-display   frameworks/native
-wifi      hardware/broadcom/wlan
-wifi      packages/modules/Wifi
-wifi      packages/modules/Connectivity
-system    frameworks/base
-system    lineage-sdk
-system    packages/apps
-system    packages/modules/adb
-system    packages/modules/IntentResolver
-system    packages/services
-system    system/netd
-power     bootable/recovery
-build     build/make
-build     system/core
-build     system/sepolicy
-build     prebuilts/gcc
-build     vendor/lineage
+# The no-BPF series makes the A15 network stack, netd, keystore and the
+# connectivity module survive a 3.10 kernel without eBPF (and with the bpf()
+# syscall stubbed out to stop the 32-bit Tegra K1 memory corruption).
+bpf      packages/modules/Connectivity
+bpf      packages/modules/NetworkStack
+bpf      packages/modules/DnsResolver
+bpf      system/bpf
+bpf      system/core
+bpf      system/netd
+bpf      system/security
 
-# hwc2on1adapter 释放的是相机 passthrough 缓冲的 acquire fence（frameworks/av
-# fork 里 cameraservice 提交的另一端），属于相机；health HAL 属于关机充电。
-# 两者同在 hardware/interfaces 项目里，所以用完整补丁路径区分。
-camera    hardware/interfaces/0001-hwc2on1adapter-release-leaked-acquire-fence.patch
-# frameworks/av 里唯一与相机有关的那个提交，其余是编解码与显示兼容。
-camera    frameworks/av/0005-cameraservice-close-acquire-fence-handles.patch
-# 关机充电要靠 health HAL 2.1 才能拿到电池数据；本设备非 Treble、没有 vendor
-# 镜像，vendor:true 的 HAL 根本不会安装，补丁把它改成装进 system。
-power     hardware/interfaces/0002-health-hal-2.1-install-into-system-for-non-treble.patch
+# WiFi on this tree: the legacy bcmdhd HIDL service restored in
+# hardware/lineage/interfaces, plus the upstream HIDL implementation that A15
+# removed from hardware/interfaces.
+wifi     hardware/lineage/interfaces
+wifi     hardware/interfaces
+
+# javaparser 3.25.10 upgrade is build tooling (Java 14+ syntax in
+# system_server), not a runtime feature.
+build    external/javaparser
+build    frameworks/base
+build    build/make
+
+# Camera vendor parameter passthrough (mocha camera HAL custom keys).
+camera   frameworks/av
+
+# SurfaceFlinger backpressure / gpuservice tuning from the galaxys7 set
+# (responsiveness on a weak GPU, and one fewer binder service to feed).
+display  frameworks/native

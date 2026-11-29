@@ -157,8 +157,30 @@ pl_verify_repo() {
 }
 
 # True when the change is already in the worktree.
+#
+# Two cases:
+#   1. uncommitted: the patch reverse-applies cleanly against the worktree;
+#   2. committed: the change is in the project history (the scripts may be
+#      run on a tree where the series was applied as commits, and later
+#      commits touching the same regions break reverse context matching).
+#      Fall back to a git patch-id match against recent commits, which is
+#      insensitive to the surrounding context.
 pl_is_applied() {
-    git -C "$(pl_repo_path "$1")" apply --reverse --check "$1" >/dev/null 2>&1
+    local patch="$1" repo pid commit
+    repo="$(pl_repo_path "$patch")"
+    if git -C "$repo" apply --reverse --check "$patch" >/dev/null 2>&1; then
+        return 0
+    fi
+    pid="$(git patch-id --stable < "$patch" 2>/dev/null | cut -d' ' -f1)"
+    [[ -n "$pid" ]] || return 1
+    for commit in $(git -C "$repo" rev-list -40 HEAD 2>/dev/null); do
+        if git -C "$repo" diff-tree -p "$commit" 2>/dev/null \
+                | git patch-id --stable 2>/dev/null \
+                | awk '{print $1}' | grep -qx "$pid"; then
+            return 0
+        fi
+    done
+    return 1
 }
 
 # True when the change applies cleanly to the current worktree.

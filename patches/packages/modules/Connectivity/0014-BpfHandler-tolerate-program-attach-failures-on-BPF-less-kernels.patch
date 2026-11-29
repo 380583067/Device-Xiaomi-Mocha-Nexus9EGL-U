@@ -1,0 +1,41 @@
+From aaf35cff8d7033a8cecbfb96a5974521da8fdd46 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Sun, 29 Nov 2026 01:53:27 +0800
+Subject: [PATCH] BpfHandler: tolerate program attach failures on BPF-less
+ kernels
+
+Attach cgroup inet egress/ingress programs only logs errors instead
+of failing initPrograms on 3.10 kernels without eBPF. Adapted from
+galaxys7-patches LOS-22.2 Connectivity 0001.
+
+Change-Id: Iea9d49b1e368b1686a5b190030028a73167f5263
+---
+ bpf/netd/BpfHandler.cpp | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/bpf/netd/BpfHandler.cpp b/bpf/netd/BpfHandler.cpp
+index 12114e0..e324eb2 100644
+--- a/bpf/netd/BpfHandler.cpp
++++ b/bpf/netd/BpfHandler.cpp
+@@ -92,8 +92,16 @@ static Status initPrograms(const char* cg2_path) {
+     RETURN_IF_NOT_OK(checkProgramAccessible(XT_BPF_DENYLIST_PROG_PATH));
+     RETURN_IF_NOT_OK(checkProgramAccessible(XT_BPF_EGRESS_PROG_PATH));
+     RETURN_IF_NOT_OK(checkProgramAccessible(XT_BPF_INGRESS_PROG_PATH));
+-    RETURN_IF_NOT_OK(attachProgramToCgroup(BPF_EGRESS_PROG_PATH, cg_fd, BPF_CGROUP_INET_EGRESS));
+-    RETURN_IF_NOT_OK(attachProgramToCgroup(BPF_INGRESS_PROG_PATH, cg_fd, BPF_CGROUP_INET_INGRESS));
++    // mocha: 3.10 kernel has no eBPF; attach failures are expected. Log and
++    // continue instead of failing init (galaxys7-patches LOS-22.2 0001).
++    auto retEgress = attachProgramToCgroup(BPF_EGRESS_PROG_PATH, cg_fd, BPF_CGROUP_INET_EGRESS);
++    if (!isOk(retEgress)) {
++        ALOGE("Failed loading egress program");
++    }
++    auto retIngress = attachProgramToCgroup(BPF_INGRESS_PROG_PATH, cg_fd, BPF_CGROUP_INET_INGRESS);
++    if (!isOk(retIngress)) {
++        ALOGE("Failed loading ingress program");
++    }
+ 
+     // For the devices that support cgroup socket filter, the socket filter
+     // should be loaded successfully by bpfloader. So we attach the filter to
+-- 
+2.53.0
+
