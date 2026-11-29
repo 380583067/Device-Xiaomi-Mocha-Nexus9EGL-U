@@ -1,0 +1,85 @@
+From 779d49b75d209a79f85761692e538a6be5b259b9 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Sun, 29 Nov 2026 22:02:26 +0800
+Subject: [PATCH] RenderEngine: skip layers whose SkImage cannot be created
+
+The NVIDIA blob gralloc has no AHardwareBuffer support and hands out
+EXTERNAL_OES textures that Skia refuses to wrap into an SkImage.
+SkiaRenderEngine then either LOG_ALWAYS_FATALs inside the backend
+texture compat layer or dereferences a null image, killing
+SurfaceFlinger, system_server and adbd in a loop - the device
+bootloops with no usable adb.
+
+Downgrade both failure paths to an error log: skip the layer and keep
+composing, so the system boots and adb stays available for debugging
+the display stack. Affected layers render as skipped (black) regions
+until the external-texture support is properly fixed.
+
+Change-Id: Irengineskipllayer20261129
+---
+ libs/renderengine/skia/SkiaRenderEngine.cpp   | 11 +++++++++++
+ .../skia/compat/GaneshBackendTexture.cpp      | 19 ++++++++++++++-----
+ 2 files changed, 25 insertions(+), 5 deletions(-)
+
+diff --git a/libs/renderengine/skia/SkiaRenderEngine.cpp b/libs/renderengine/skia/SkiaRenderEngine.cpp
+index dc7a408..3ad5841 100644
+--- a/libs/renderengine/skia/SkiaRenderEngine.cpp
++++ b/libs/renderengine/skia/SkiaRenderEngine.cpp
+@@ -1042,6 +1042,17 @@ void SkiaRenderEngine::drawLayersInternal(
+                                                          : kUnpremul_SkAlphaType;
+             sk_sp<SkImage> image = imageTextureRef->makeImage(layerDataspace, alphaType);
+ 
++            // [mocha 2026-11-29] The NVIDIA blob gralloc buffers come back as
++            // EXTERNAL_OES textures that Skia refuses to wrap into an SkImage;
++            // makeImage returns nullptr (see GaneshBackendTexture). Skip the
++            // layer instead of dereferencing null, so SurfaceFlinger and adb
++            // survive to allow debugging the display stack.
++            if (!image) {
++                ALOGE("RenderEngine: skipping layer \"%s\", SkImage creation failed",
++                      layer.name.c_str());
++                continue;
++            }
++
+             auto texMatrix = getSkM44(item.textureTransform).asM33();
+             // textureTansform was intended to be passed directly into a shader, so when
+             // building the total matrix with the textureTransform we need to first
+diff --git a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
+index 88282e7..0c5ac30 100644
+--- a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
++++ b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
+@@ -70,10 +70,15 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
+     }
+ 
+     if (!mBackendTexture.isValid() || !desc.width || !desc.height) {
+-        LOG_ALWAYS_FATAL("Failed to create a valid texture. [%p]:[%d,%d] isProtected:%d "
+-                         "isWriteable:%d format:%d",
+-                         this, desc.width, desc.height, createProtectedImage, isOutputBuffer,
+-                         desc.format);
++        // [mocha 2026-11-29] Downgraded from LOG_ALWAYS_FATAL: the NVIDIA blob
++        // gralloc has no AHardwareBuffer support, so some textures come out
++        // invalid. Dying here takes SurfaceFlinger and system_server with it
++        // and the device bootloops without a working adb. Skip the layer
++        // instead (makeImage returns nullptr and drawLayers continues).
++        ALOGE("Failed to create a valid texture. [%p]:[%d,%d] isProtected:%d "
++              "isWriteable:%d format:%d",
++              this, desc.width, desc.height, createProtectedImage, isOutputBuffer,
++              desc.format);
+     }
+ }
+ 
+@@ -97,7 +102,11 @@ sk_sp<SkImage> GaneshBackendTexture::makeImage(SkAlphaType alphaType, ui::Datasp
+                                         colorType, alphaType, toSkColorSpace(dataspace),
+                                         releaseImageProc, releaseContext);
+     if (!image) {
+-        logFatalTexture("Unable to generate SkImage.", dataspace, colorType);
++        // [mocha 2026-11-29] see the constructor note above: skip the layer
++        // instead of aborting so that the system (and adb) survives.
++        ALOGE("Unable to generate SkImage. dataspace:%d colorType:%d",
++              static_cast<int32_t>(dataspace), colorType);
++        return nullptr;
+     }
+     return image;
+ }
+-- 
+2.53.0
+
