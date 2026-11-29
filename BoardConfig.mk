@@ -376,3 +376,9 @@ ZYGOTE_WHITELIST_PATH_EXTRA := \"/dev/nvhost-ctrl\",\"/dev/nvmap\"
 
 # Security patch level
 VENDOR_SECURITY_PATCH := 2025-04-05
+
+# The legacy NVIDIA property namespace (persist.tegra.*, ctl.consolemode,
+# audio., ...) is referenced throughout the vendor blobs and rc files; renaming
+# every property to persist.vendor.* is not viable. Opt out of the vendor
+# property namespace VTS check (contexts are still correct: vendor_default_prop).
+BUILD_BROKEN_VENDOR_PROPERTY_NAMESPACE := true

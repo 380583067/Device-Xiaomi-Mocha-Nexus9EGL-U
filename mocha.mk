@@ -20,6 +20,7 @@ LOCAL_PATH := device/xiaomi/mocha
 # cannot run. Skip it.
 PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
 
+
 # Vendor Blob
 $(call inherit-product-if-exists, vendor/xiaomi/mocha/mocha-vendor.mk)
 $(call inherit-product-if-exists, vendor/xiaomi/mocha/consolemode-blobs.mk)
