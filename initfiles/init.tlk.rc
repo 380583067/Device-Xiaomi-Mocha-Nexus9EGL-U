@@ -18,16 +18,19 @@
 #
 service tlk_daemon /vendor/bin/tlk_daemon --storagedir /data
     class main
+    user root
     group keystore
     disabled
 
 service storageproxyd /vendor/bin/storageproxyd -d /dev/trusty-ipc-dev0 -p /data/vendor/ss -r /dev/block/mmcblk0rpmb
     class core
+    user root
     group keystore
     disabled
 
 service storageproxyd_hv /vendor/bin/storageproxyd -d /dev/trusty-ipc-dev0 -p /data/vendor/ss -r /dev/block/vblkdev1
     class core
+    user root
     group keystore
     disabled
 
