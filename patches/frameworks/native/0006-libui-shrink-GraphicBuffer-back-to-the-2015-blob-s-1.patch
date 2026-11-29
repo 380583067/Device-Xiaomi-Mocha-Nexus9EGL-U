@@ -1,0 +1,228 @@
+From e74be9b2b4706088b05483608d436bc9c8532b10 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Mon, 30 Nov 2026 00:04:24 +0800
+Subject: [PATCH] libui: shrink GraphicBuffer back to the 2015 blob's 128 bytes
+
+The Tegra hwcomposer blob allocates GraphicBuffer objects with
+operator new(128) (2015 ABI sizeof) and calls the 7-argument
+constructor on them. In Android 15 the object grew to 160 bytes
+(mId at 128, mBufferId at 136, mGenerationNumber at 140,
+mDeathCallbacks at 144), so every constructor call wrote 32 bytes
+past the allocation and corrupted SurfaceFlinger's heap (SIGSEGV
+inside jemalloc every boot).
+
+Move those four members into a heap-allocated tail block; the tail
+pointer occupies the 4 padding bytes at offset 124, so
+sizeof(GraphicBuffer) is 128 again. The flatten() wire format is
+unchanged (mId/mGenerationNumber still travel, just from the tail);
+getId/getGenerationNumber/setGenerationNumber become out-of-line.
+Surface.cpp's attachBuffer restore path now uses the accessors.
+
+Measured with clang -fdump-record-layouts on the real build command:
+sizeof=128, mTail at offset 124.
+
+Change-Id: Igbshrink12820261129
+---
+ libs/gui/Surface.cpp               |  8 ++--
+ libs/ui/GraphicBuffer.cpp          | 61 ++++++++++++++++++++++++------
+ libs/ui/include/ui/GraphicBuffer.h | 42 ++++++++------------
+ 3 files changed, 70 insertions(+), 41 deletions(-)
+
+diff --git a/libs/gui/Surface.cpp b/libs/gui/Surface.cpp
+index e41f9bb..6bd84d1 100644
+--- a/libs/gui/Surface.cpp
++++ b/libs/gui/Surface.cpp
+@@ -2214,13 +2214,15 @@ int Surface::attachBuffer(ANativeWindowBuffer* buffer)
+     }
+ 
+     sp<GraphicBuffer> graphicBuffer(static_cast<GraphicBuffer*>(buffer));
+-    uint32_t priorGeneration = graphicBuffer->mGenerationNumber;
+-    graphicBuffer->mGenerationNumber = mGenerationNumber;
++    // [mocha 2026-11-29] mGenerationNumber moved into the GraphicBuffer tail
++    // block; use the accessors.
++    uint32_t priorGeneration = graphicBuffer->getGenerationNumber();
++    graphicBuffer->setGenerationNumber(mGenerationNumber);
+     int32_t attachedSlot = -1;
+     status_t result = mGraphicBufferProducer->attachBuffer(&attachedSlot, graphicBuffer);
+     if (result != NO_ERROR) {
+         ALOGE("attachBuffer: IGraphicBufferProducer call failed (%d)", result);
+-        graphicBuffer->mGenerationNumber = priorGeneration;
++        graphicBuffer->setGenerationNumber(priorGeneration);
+         return result;
+     }
+     if (mReportRemovedBuffers && (mSlots[attachedSlot].buffer != nullptr)) {
+diff --git a/libs/ui/GraphicBuffer.cpp b/libs/ui/GraphicBuffer.cpp
+index 6e82a37..ea1176e 100644
+--- a/libs/ui/GraphicBuffer.cpp
++++ b/libs/ui/GraphicBuffer.cpp
+@@ -92,9 +92,44 @@ AHardwareBuffer const* GraphicBuffer::toAHardwareBuffer() const {
+     return reinterpret_cast<AHardwareBuffer const*>(this);
+ }
+ 
++/*
++ * [mocha 2026-11-29] Heap-allocated tail for the four members that used to sit
++ * at offsets 128..156 and blew past the 2015 blob's 128-byte allocation (see
++ * the header comment on mTail). Lazily created; the tail pointer is the last
++ * member and starts as nullptr.
++ */
++struct GraphicBuffer::GraphicBufferTail {
++    GraphicBufferTail() : id(getUniqueId()), bufferId(-1), generationNumber(0) {}
++    uint64_t id;
++    int32_t bufferId;
++    uint32_t generationNumber;
++    std::vector<std::pair<GraphicBufferDeathCallback, void*>> deathCallbacks;
++};
++
++GraphicBuffer::GraphicBufferTail& GraphicBuffer::tail() const {
++    if (mTail == nullptr) {
++        mTail = new GraphicBufferTail();
++    }
++    return *mTail;
++}
++
++// [mocha 2026-11-29] moved out of the header: they read the heap-allocated
++// tail block now (see GraphicBuffer.h).
++uint64_t GraphicBuffer::getId() const {
++    return tail().id;
++}
++
++uint32_t GraphicBuffer::getGenerationNumber() const {
++    return tail().generationNumber;
++}
++
++void GraphicBuffer::setGenerationNumber(uint32_t generation) {
++    tail().generationNumber = generation;
++}
++
+ GraphicBuffer::GraphicBuffer()
+     : BASE(), mOwner(ownData), mBufferMapper(GraphicBufferMapper::get()),
+-      mInitCheck(NO_ERROR), mId(getUniqueId()), mGenerationNumber(0)
++      mInitCheck(NO_ERROR), mTail(nullptr)
+ {
+     width  =
+     height =
+@@ -164,8 +199,12 @@ GraphicBuffer::~GraphicBuffer()
+     if (handle) {
+         free_handle();
+     }
+-    for (auto& [callback, context] : mDeathCallbacks) {
+-        callback(context, mId);
++    if (mTail != nullptr) {
++        for (auto& [callback, context] : mTail->deathCallbacks) {
++            callback(context, mTail->id);
++        }
++        delete mTail;
++        mTail = nullptr;
+     }
+ }
+ 
+@@ -240,7 +279,7 @@ status_t GraphicBuffer::initWithSize(uint32_t inWidth, uint32_t inHeight,
+     GraphicBufferAllocator& allocator = GraphicBufferAllocator::get();
+     uint32_t outStride = 0;
+     status_t err = allocator.allocate(inWidth, inHeight, inFormat, inLayerCount,
+-            inUsage, &handle, &outStride, mId,
++            inUsage, &handle, &outStride, tail().id,
+             std::move(requestorName));
+     if (err == NO_ERROR) {
+         mBufferMapper.getTransportSize(handle, &mTransportNumFds, &mTransportNumInts);
+@@ -470,9 +509,9 @@ status_t GraphicBuffer::flatten(void*& buffer, size_t& size, int*& fds, size_t&
+     buf[4] = format;
+     buf[5] = static_cast<int32_t>(layerCount);
+     buf[6] = int(usage); // low 32-bits
+-    buf[7] = static_cast<int32_t>(mId >> 32);
+-    buf[8] = static_cast<int32_t>(mId & 0xFFFFFFFFull);
+-    buf[9] = static_cast<int32_t>(mGenerationNumber);
++    buf[7] = static_cast<int32_t>(tail().id >> 32);
++    buf[8] = static_cast<int32_t>(tail().id & 0xFFFFFFFFull);
++    buf[9] = static_cast<int32_t>(tail().generationNumber);
+     buf[10] = 0;
+     buf[11] = 0;
+     buf[12] = int(usage >> 32); // high 32-bits
+@@ -581,10 +620,10 @@ status_t GraphicBuffer::unflatten(void const*& buffer, size_t& size, int const*&
+         handle = nullptr;
+     }
+ 
+-    mId = static_cast<uint64_t>(buf[7]) << 32;
+-    mId |= static_cast<uint32_t>(buf[8]);
++    tail().id = static_cast<uint64_t>(buf[7]) << 32;
++    tail().id |= static_cast<uint32_t>(buf[8]);
+ 
+-    mGenerationNumber = static_cast<uint32_t>(buf[9]);
++    tail().generationNumber = static_cast<uint32_t>(buf[9]);
+ 
+     mOwner = ownHandle;
+ 
+@@ -615,7 +654,7 @@ status_t GraphicBuffer::unflatten(void const*& buffer, size_t& size, int const*&
+ }
+ 
+ void GraphicBuffer::addDeathCallback(GraphicBufferDeathCallback deathCallback, void* context) {
+-    mDeathCallbacks.emplace_back(deathCallback, context);
++    tail().deathCallbacks.emplace_back(deathCallback, context);
+ }
+ 
+ // ---------------------------------------------------------------------------
+diff --git a/libs/ui/include/ui/GraphicBuffer.h b/libs/ui/include/ui/GraphicBuffer.h
+index 936bf8f..b4abc09 100644
+--- a/libs/ui/include/ui/GraphicBuffer.h
++++ b/libs/ui/include/ui/GraphicBuffer.h
+@@ -165,12 +165,10 @@ public:
+     PixelFormat getPixelFormat() const  { return format; }
+     uint32_t getLayerCount() const      { return static_cast<uint32_t>(layerCount); }
+     Rect getBounds() const              { return Rect(width, height); }
+-    uint64_t getId() const              { return mId; }
++    uint64_t getId() const;
+ 
+-    uint32_t getGenerationNumber() const { return mGenerationNumber; }
+-    void setGenerationNumber(uint32_t generation) {
+-        mGenerationNumber = generation;
+-    }
++    uint32_t getGenerationNumber() const;
++    void setGenerationNumber(uint32_t generation);
+ 
+     status_t getDataspace(ui::Dataspace* outDataspace) const;
+ 
+@@ -272,29 +270,19 @@ private:
+     uint32_t mTransportNumFds;
+     uint32_t mTransportNumInts;
+ 
+-    uint64_t mId;
+-
+-    // Unused, but removing this may break GSI.
+-    int32_t mBufferId = -1;
+-
+-    // Stores the generation number of this buffer. If this number does not
+-    // match the BufferQueue's internal generation number (set through
+-    // IGBP::setGenerationNumber), attempts to attach the buffer will fail.
+-    uint32_t mGenerationNumber;
+-
+-    // Send a callback when a GraphicBuffer dies.
++    // [mocha 2026-11-29] The 2015 NVIDIA blob allocates GraphicBuffer objects
++    // with `operator new(128)` (2015 ABI size) and calls the 7-argument
++    // constructor on them. The four members below used to extend the object to
++    // 160 bytes and the constructor wrote 32 bytes past the allocation on every
++    // buffer, corrupting the SurfaceFlinger heap (SIGSEGV inside jemalloc).
++    // They now live in a heap-allocated tail block; the tail pointer occupies
++    // exactly the four padding bytes at offset 124, so sizeof(GraphicBuffer) is
++    // 128 again and the blob's allocation fits.
+     //
+-    // This is used for layer caching. GraphicBuffers are refcounted per process. When
+-    // A GraphicBuffer doesn't have any more sp<> in a process, it is destroyed. This causes
+-    // problems when trying to implicitcly cache across process boundaries. Ideally, both sides
+-    // of the cache would hold onto wp<> references. When an app dropped its sp<>, the GraphicBuffer
+-    // would be destroyed. Unfortunately, when SurfaceFlinger has only a wp<> reference to the
+-    // GraphicBuffer, it immediately goes out of scope in the SurfaceFlinger process. SurfaceFlinger
+-    // must hold onto a sp<> to the buffer. When the GraphicBuffer goes out of scope in the app's
+-    // process, the client side cache will get this callback. It erases the buffer from its cache
+-    // and informs SurfaceFlinger that it should drop its strong pointer reference to the buffer.
+-    std::vector<std::pair<GraphicBufferDeathCallback, void* /*mDeathCallbackContext*/>>
+-            mDeathCallbacks;
++    // Removing mId outright may break GSI assumptions about the flattened size;
++    // the flatten() wire format is unchanged (see GraphicBuffer.cpp).
++    struct GraphicBufferTail;
++    mutable GraphicBufferTail* mTail;
+ };
+ 
+ } // namespace android
+-- 
+2.53.0
+
