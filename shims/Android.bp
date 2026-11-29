@@ -6,3 +6,15 @@ cc_library_shared {
     vendor: true,
     compile_multilib: "32",
 }
+
+// [2026-11-29 boot fix] Legacy 32-bit vendor blobs reference the pre-Android-12
+// C++ runtime filename libstdc++.so; the A15 platform copy is /system/lib only
+// and not every namespace reaches it. Install the bionic libstdc++_vendor
+// variant and the symlink, same as GuaiYiHu sfo's libshims/Android.bp.
+install_symlink {
+    name: "mocha-libstdc++-link32",
+    vendor: true,
+    installed_location: "lib/libstdc++.so",
+    symlink_target: "libstdc++_vendor.so",
+    required: ["libstdc++_vendor"],
+}

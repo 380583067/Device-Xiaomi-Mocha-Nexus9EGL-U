@@ -1,0 +1,34 @@
+From 84adfae8cf5ca147a3c174a4aef243a22921df00 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Sun, 29 Nov 2026 18:28:28 +0800
+Subject: [PATCH] products: default PRODUCT_COMPRESSED_APEX to false
+
+Activating a decompressed capex requires dm-verity; kernels without
+CONFIG_DM_VERITY (old 3.10 boards) hang apexd at 'DM_TABLE_LOAD
+failed', the mainline capexes (art, tethering, permission) never
+activate, linkerconfig emits an incomplete configuration and
+zygote/netd/app_process all die with CANNOT LINK. Compressed APEXes
+are an optimization, not a requirement - ship uncompressed by default
+and let devices opt back in via the product variable.
+
+Change-Id: Icompressedapexoff20261129
+---
+ target/product/updatable_apex.mk | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/target/product/updatable_apex.mk b/target/product/updatable_apex.mk
+index 8357fdf..7c1a112 100644
+--- a/target/product/updatable_apex.mk
++++ b/target/product/updatable_apex.mk
+@@ -23,4 +23,7 @@ PRODUCT_SYSTEM_PROPERTIES := ro.apex.updatable=true
+ # Note: this doesn't mean that all pre-installed apexes will be compressed.
+ #  Whether an apex is compressed or not is controlled at apex Soong module
+ #  via compresible property.
+-PRODUCT_COMPRESSED_APEX := true
++# [mocha 2026-11-29] mocha's 3.10 kernel has no dm-verity, so activating a
++# decompressed capex fails (apexd "DM_TABLE_LOAD failed") and boot dies with
++# CANNOT LINK (zygote/netd). Ship uncompressed APEXes, same as the A14 tree.
++PRODUCT_COMPRESSED_APEX := false
+-- 
+2.53.0
+

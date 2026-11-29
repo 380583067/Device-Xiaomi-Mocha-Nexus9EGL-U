@@ -29,6 +29,32 @@ $(call inherit-product-if-exists, vendor/xiaomi/mocha/consolemode-blobs.mk)
 PRODUCT_PACKAGES += $(PRODUCT_PACKAGES_SHIPPING_API_LEVEL_34)
 
 # APEX
+# [2026-11-29 boot fix] A15 defaults PRODUCT_COMPRESSED_APEX to true (updatable_apex.mk),
+# which shipped 21 .capex files. Activating a decompressed capex needs dm-verity
+# (boot log: apexd "DM_TABLE_LOAD failed: Invalid argument" / avc module_request
+# kmod="dm-verity"), and the 3.10 kernel has no CONFIG_DM_VERITY: apexd hung, the
+# com.android.art/tethering/permission capexes never activated, linkerconfig
+# generated an incomplete configuration and zygote (libnativeloader.so), netd
+# (libnetd_updatable.so) and app_process all died with CANNOT LINK. The A14 tree
+# ships uncompressed APEXes for the same reason.
+# Also set in build/make/target/product/updatable_apex.mk (patch 0003) so the
+# default cannot resurface regardless of product-variable inheritance order.
+PRODUCT_COMPRESSED_APEX := false
+
+# [2026-11-29 boot fix] 32-bit vendor blobs (gralloc.nvgpu, hwcomposer.tegra,
+# lights.tegra, libnvos -> ussrd) reference the legacy C++ runtime name
+# libstdc++.so. Ship the vendor variant plus the /vendor/lib/libstdc++.so
+# symlink, same as GuaiYiHu sfo (libshims/Android.bp install_symlink).
+PRODUCT_PACKAGES += \
+    libstdc++_vendor \
+    mocha-libstdc++-link32
+
+# [2026-11-29 boot fix] /system/bin/netd (32-bit) DT_NEEDEDs libnetd_updatable.so,
+# but A15 builds that library only for the tethering APEX (apex_available), so
+# nothing lands in /system/lib and netd dies with CANNOT LINK, which restarts
+# zygote on every attempt. PRODUCT_PACKAGES installs the platform variant.
+PRODUCT_PACKAGES += libnetd_updatable
+
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/ld.config.txt:$(TARGET_COPY_OUT_SYSTEM)/etc/swcodec/ld.config.txt
 
