@@ -229,6 +229,11 @@ TARGET_LIGHTHAL_VARIANT := tegra
 MALLOC_SVELTE := true
 
 # OTA mocha
+# Android 15's board_config.mk defaults AB_OTA_UPDATER to true when unset;
+# this device updates via recovery (non-A/B), so force it off. It also makes
+# TARGET_OTA_ALLOW_NON_AB true, which disables brotli compression for the
+# non-A/B full OTA package.
+AB_OTA_UPDATER := false
 TARGET_RELEASETOOLS_EXTENSIONS := device/xiaomi/mocha/releasetools
 
 # Memfd
