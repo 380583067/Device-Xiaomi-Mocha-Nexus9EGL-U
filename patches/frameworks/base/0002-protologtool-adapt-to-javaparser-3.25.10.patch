@@ -1,4 +1,4 @@
-From 3dc57fb04209df83aca9966f4acab6a2557eb7a9 Mon Sep 17 00:00:00 2001
+From 5978cca5def13fd920771f423c2c2b280a78f4d1 Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
 Date: Sun, 29 Nov 2026 09:15:52 +0800
 Subject: [PATCH] protologtool: adapt to javaparser 3.25.10
@@ -13,15 +13,33 @@ rejected switch expressions / records used by system_server sources.
 
 Change-Id: Ife3086abc677898aa6affb6114c2d8e041c19514
 ---
- .../src/com/android/protolog/tool/ProtoLogTool.kt | 14 +++++++++++++-
- .../android/protolog/tool/SourceTransformer.kt    | 15 +++++++--------
- 2 files changed, 20 insertions(+), 9 deletions(-)
+ .../com/android/protolog/tool/ProtoLogTool.kt | 19 ++++++++++++++++---
+ .../protolog/tool/SourceTransformer.kt        | 12 ++++++++----
+ 2 files changed, 24 insertions(+), 7 deletions(-)
 
 diff --git a/tools/protologtool/src/com/android/protolog/tool/ProtoLogTool.kt b/tools/protologtool/src/com/android/protolog/tool/ProtoLogTool.kt
-index 9222ff4bf..ba9801cad 100644
+index 9222ff4bf..aafbd2a30 100644
 --- a/tools/protologtool/src/com/android/protolog/tool/ProtoLogTool.kt
 +++ b/tools/protologtool/src/com/android/protolog/tool/ProtoLogTool.kt
-@@ -507,4 +507,16 @@ object ProtoLogTool {
+@@ -299,7 +299,7 @@ object ProtoLogTool {
+             cacheClass.addFieldWithInitializer(
+                 "boolean[]",
+                 "${group.key}_enabled",
+-                ArrayCreationExpr().setElementType("boolean[]").setInitializer(
++                ArrayCreationExpr().setElementType("boolean").setInitializer(
+                     ArrayInitializerExpr().setValues(nodeList)
+                 ),
+                 Modifier.Keyword.PUBLIC,
+@@ -475,7 +475,7 @@ object ProtoLogTool {
+ 
+     fun invoke(command: CommandOptions) {
+         StaticJavaParser.setConfiguration(ParserConfiguration().apply {
+-            setLanguageLevel(ParserConfiguration.LanguageLevel.RAW)
++            setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_17)
+             setAttributeComments(false)
+         })
+ 
+@@ -507,4 +507,17 @@ object ProtoLogTool {
  private fun <T> ExecutorService.submitCallable(f: () -> T) = submit(f)
  
  private fun newThreadPool() = Executors.newFixedThreadPool(
@@ -29,50 +47,48 @@ index 9222ff4bf..ba9801cad 100644
 +        Runtime.getRuntime().availableProcessors()) { runnable ->
 +    /* mocha: javaparser 3.25 keeps the StaticJavaParser configuration in a
 +     * ThreadLocal, so worker threads do not inherit the configuration set in
-+     * invoke(). LanguageLevel.RAW is a null level in 3.25 (parse anything,
-+     * validate nothing) - apply it when each worker thread starts. */
++     * invoke(). Apply JAVA_17 (supports switch expressions, records and
++     * yield; the RAW level is a null level in 3.25 which silently disables
++     * yield keyword recognition) when each worker thread starts. */
 +    Thread {
 +        StaticJavaParser.setConfiguration(ParserConfiguration().apply {
-+            setLanguageLevel(ParserConfiguration.LanguageLevel.RAW)
++            setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_17)
 +            setAttributeComments(false)
 +        })
 +        runnable.run()
 +    }
 +}
 diff --git a/tools/protologtool/src/com/android/protolog/tool/SourceTransformer.kt b/tools/protologtool/src/com/android/protolog/tool/SourceTransformer.kt
-index c478f5844..fc8292867 100644
+index c478f5844..8017de355 100644
 --- a/tools/protologtool/src/com/android/protolog/tool/SourceTransformer.kt
 +++ b/tools/protologtool/src/com/android/protolog/tool/SourceTransformer.kt
-@@ -42,22 +42,21 @@ import com.github.javaparser.ast.type.ArrayType
- import com.github.javaparser.ast.type.ClassOrInterfaceType
+@@ -43,7 +43,7 @@ import com.github.javaparser.ast.type.ClassOrInterfaceType
  import com.github.javaparser.ast.type.PrimitiveType
  import com.github.javaparser.ast.type.Type
--import com.github.javaparser.printer.PrettyPrinter
+ import com.github.javaparser.printer.PrettyPrinter
 -import com.github.javaparser.printer.PrettyPrinterConfiguration
-+import com.github.javaparser.printer.DefaultPrettyPrinter
++import com.github.javaparser.printer.configuration.PrettyPrinterConfiguration
  
  class SourceTransformer(
      protoLogImplClassName: String,
-     private val protoLogCallProcessor: ProtoLogCallProcessor
- ) {
--    private val inlinePrinter: PrettyPrinter
-+    private val inlinePrinter: DefaultPrettyPrinter
+@@ -53,10 +53,14 @@ class SourceTransformer(
      private val objectType = StaticJavaParser.parseClassOrInterfaceType("Object")
  
      init {
--        val config = PrettyPrinterConfiguration()
++        /* mocha: javaparser 3.25 moved PrettyPrinterConfiguration to the
++         * configuration package. The single-line settings (space EOL, zero
++         * indent) keep the printed replacement on one line, which the source
++         * injection below relies on. */
+         val config = PrettyPrinterConfiguration()
 -        config.endOfLineCharacter = " "
 -        config.indentSize = 0
 -        config.tabWidth = 1
--        inlinePrinter = PrettyPrinter(config)
-+        /* mocha: javaparser 3.25 replaced PrettyPrinter/Configuration with
-+         * DefaultPrettyPrinter + PrinterConfiguration options. The default
-+         * configuration is used; generated log call code may be multi-line,
-+         * which is functionally equivalent. */
-+        inlinePrinter = DefaultPrettyPrinter()
++        config.setEndOfLineCharacter(" ")
++        config.setIndentSize(0)
++        config.setTabWidth(1)
+         inlinePrinter = PrettyPrinter(config)
      }
  
-     fun processClass(
 -- 
 2.53.0
 

@@ -37,9 +37,10 @@ for ((i=${#PL_PATCHES[@]} - 1; i >= 0; i--)); do
             printf 'REVERSED %s\n' "$relative_patch"
             undone+=("$patch")
         else
-            printf 'ERROR: failed to reverse %s\n' "$relative_patch" >&2
-            uninstall_failed=1
-            break
+            # pl_is_applied matched the change by git patch-id: it lives in
+            # the project history as a commit, which a worktree reverse-apply
+            # cannot undo. Leave it alone instead of failing the whole run.
+            printf 'SKIP     %s (committed in project history; revert the commit instead)\n' "$relative_patch"
         fi
     elif pl_applies "$patch"; then
         printf 'SKIP     %s (not applied)\n' "$relative_patch"

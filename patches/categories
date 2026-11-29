@@ -38,3 +38,7 @@ camera   frameworks/av
 # SurfaceFlinger backpressure / gpuservice tuning from the galaxys7 set
 # (responsiveness on a weak GPU, and one fewer binder service to feed).
 display  frameworks/native
+
+# SurfaceFlinger backpressure / gpuservice tuning from the galaxys7 set
+# (responsiveness on a weak GPU, and one fewer binder service to feed).
+display  frameworks/native
