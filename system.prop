@@ -22,11 +22,6 @@ persist.vendor.bt.a2dp_offload_cap=sbc-aptx-aptxtws-aptxhd-aac-ldac
 persist.vendor.btstack.a2dp_offload_cap=sbc-aptx-aptxtws-aptxhd-aac-ldac
 persist.audio.force_volume_scale=1
 
-# BPF
-ro.kernel.ebpf.supported=false
-persist.net.bpf.stats=0
-ro.net.bpf.enabled=false
-
 # BT
 ro.bt.bdaddr_path=/data/misc/bluetooth/mocha_btmacaddr.txt
 persist.bluetooth.gd.enabled=false

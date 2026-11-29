@@ -29,13 +29,14 @@ service watchdogd /system/bin/watchdogd 10 20
     seclabel u:r:watchdogd:s0
     oneshot
 
-# BPF: bpfloader removed — kernel bpf() is not stable on 3.10 yet.
-# Framework falls back to legacy net path via:
-#   ro.kernel.ebpf.supported=false + bpf.progs_loaded=1 (set below)
+# BPF: enabled. The 3.10 kernel now registers the bpf() syscall (nr 386 on
+# the compat table) with CONFIG_BPF_SYSCALL=y, so the platform bpfloader
+# (netbpfload from the tethering apex) runs normally and sets
+# bpf.progs_loaded itself. If loading fails, the no-BPF tolerance patches in
+# device/xiaomi/mocha/patches keep the network stack on the legacy path.
 
 on early-init
     chmod 0775 /sys/fs/bpf
-    setprop bpf.progs_loaded 1
     mount debugfs debugfs /sys/kernel/debug mode=0755
 
 on init
