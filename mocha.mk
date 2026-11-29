@@ -15,6 +15,11 @@
 #
 LOCAL_PATH := device/xiaomi/mocha
 
+# The 3.10 zImage does not embed extractable kernel configs, so the OTA
+# VINTF kernel requirement check (auto-enabled by SHIPPING_API_LEVEL >= 29)
+# cannot run. Skip it.
+PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
+
 # Vendor Blob
 $(call inherit-product-if-exists, vendor/xiaomi/mocha/mocha-vendor.mk)
 $(call inherit-product-if-exists, vendor/xiaomi/mocha/consolemode-blobs.mk)
