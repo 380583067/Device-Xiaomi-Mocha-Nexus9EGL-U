@@ -1,0 +1,40 @@
+From ab2ea0edeff6249cf26c604e3abb54a545c0d2fd Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Sun, 29 Nov 2026 17:10:39 +0800
+Subject: [PATCH] releasetools: do not follow symlinks when zipping a
+ target_files dir
+
+GenerateNonAbOtaPackage zips the target_files *directory* with Info-ZIP
+when the input is not already a zip. Info-ZIP follows symlinks by
+default, so ROOT/d -> /sys/kernel/debug resolves to the host's live
+debugfs; its files change while zipping and the run dies with
+"zip I/O error: Bad address" / "file size changed while zipping".
+Pass -y so symlinks are stored as links, which is what the target_files
+layout means anyway.
+
+Change-Id: Icfa9306234404aae43f1820728de925d5f81ca71
+---
+ tools/releasetools/non_ab_ota.py | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/tools/releasetools/non_ab_ota.py b/tools/releasetools/non_ab_ota.py
+index bc98187..9382f11 100644
+--- a/tools/releasetools/non_ab_ota.py
++++ b/tools/releasetools/non_ab_ota.py
+@@ -599,8 +599,12 @@ def GenerateNonAbOtaPackage(target_file, output_file, source_file=None):
+       OPTIONS.input_tmp = target_file
+       tmpfile = common.MakeTempFile(suffix=".zip")
+       os.unlink(tmpfile)
++      # mocha: -y stores symlinks as links. Without it Info-ZIP follows
++      # them, e.g. ROOT/d -> /sys/kernel/debug resolves to the *host's*
++      # live debugfs, whose files change while zipping and break the
++      # package with "zip I/O error: Bad address".
+       common.RunAndCheckOutput(
+-          ["zip", tmpfile, "-r", ".", "-0"], cwd=target_file)
++          ["zip", tmpfile, "-r", ".", "-0", "-y"], cwd=target_file)
+       assert zipfile.is_zipfile(tmpfile)
+       target_file = tmpfile
+ 
+-- 
+2.53.0
+
