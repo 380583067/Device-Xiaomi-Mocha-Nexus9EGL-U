@@ -7,9 +7,11 @@
 # PRODUCT_SYSTEM_DEFAULT_PROPERTIES) and a second assignment fails the build with
 # "found duplicate sysprop assignments". Override those read-only properties in
 # lineage_mocha.mk with filter-out instead.
+# persist.sys.usb.config is also set in lineage_mocha.mk (adb first): A15's
+# gen_build_prop hard-fails on duplicate assignments, so only one source may
+# define it.
 persist.service.adb.enable=1
 persist.service.debuggable=1
-persist.sys.usb.config=mtp,adb
 persist.sys.root_access=2
 
 # apex
