@@ -1,0 +1,37 @@
+From 32a29abe249bf623e61f4c6c3bd9fd65d873dc17 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Sun, 29 Nov 2026 19:10:39 +0800
+Subject: [PATCH] libnetd_updatable: allow the platform variant
+
+netd links libnetd_updatable as a system library, but apex_available
+restricted the module to the tethering APEX, so PRODUCT_PACKAGES could
+not install it and /system/lib had no copy: /system/bin/netd died with
+CANNOT LINK 'libnetd_updatable.so not found' on every boot attempt
+(on devices without EPPE enforcement the missing install is silently
+ignored). Add //apex_available:platform alongside the apex.
+
+Change-Id: Inetdupdatableplatform20261129
+---
+ bpf/netd/Android.bp | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/bpf/netd/Android.bp b/bpf/netd/Android.bp
+index 473c8c9..2a37cd3 100644
+--- a/bpf/netd/Android.bp
++++ b/bpf/netd/Android.bp
+@@ -52,7 +52,11 @@ cc_library {
+     sanitize: {
+         cfi: true,
+     },
+-    apex_available: ["com.android.tethering"],
++    // [mocha 2026-11-29] /system/bin/netd links libnetd_updatable as a system
++    // library, but this apex_available restricted the library to the tethering
++    // APEX only, so nothing landed in /system/lib and netd died with CANNOT
++    // LINK on every boot. Allow the platform variant to be installed.
++    apex_available: ["com.android.tethering", "//apex_available:platform"],
+     min_sdk_version: "30",
+ }
+ 
+-- 
+2.53.0
+
