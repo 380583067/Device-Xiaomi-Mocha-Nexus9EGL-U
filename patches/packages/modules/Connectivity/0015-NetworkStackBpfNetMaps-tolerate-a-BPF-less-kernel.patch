@@ -1,0 +1,108 @@
+From 53fcf04377dc66914868a14d462a5b6f98d9b2ea Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Tue, 1 Dec 2026 06:15:45 +0800
+Subject: [PATCH] NetworkStackBpfNetMaps: tolerate a BPF-less kernel instead of
+ crashing
+
+On this 3.10 kernel the 32-bit bpf() syscall is stubbed to ENOSYS, so every
+BpfMap open fails. NetworkStackBpfNetMaps.Dependencies wrapped that ErrnoException
+into an IllegalStateException from the singleton initializer, which crashed
+com.android.networkstack.process at every start. The service is persistent, so it
+restarted and crashed forever; each death made system_server's
+ConnectivityModuleConnector run maybeCrashWithTerribleFailure(), so the whole
+framework crash-looped until the device hung.
+
+Degrade like BpfNetMaps does: return null from the map getters and have the four
+readers (isChainEnabled / getUidRule / isUidNetworkingBlocked / getDataSaverEnabled)
+fall back to safe defaults (chain disabled, rule ALLOW, not blocked, no data saver).
+
+Change-Id: I42e1faf3742d66b665728f12b8d37463c0c286b9
+---
+ .../android/net/NetworkStackBpfNetMaps.java   | 19 ++++++++++++++++---
+ 1 file changed, 16 insertions(+), 3 deletions(-)
+
+diff --git a/framework/src/android/net/NetworkStackBpfNetMaps.java b/framework/src/android/net/NetworkStackBpfNetMaps.java
+index b7c4e34..afc575e 100644
+--- a/framework/src/android/net/NetworkStackBpfNetMaps.java
++++ b/framework/src/android/net/NetworkStackBpfNetMaps.java
+@@ -19,12 +19,14 @@ package android.net;
+ import static android.net.BpfNetMapsConstants.CONFIGURATION_MAP_PATH;
+ import static android.net.BpfNetMapsConstants.DATA_SAVER_ENABLED_MAP_PATH;
+ import static android.net.BpfNetMapsConstants.UID_OWNER_MAP_PATH;
++import static android.net.ConnectivityManager.FIREWALL_RULE_ALLOW;
+ 
+ import android.annotation.NonNull;
+ import android.annotation.RequiresApi;
+ import android.os.Build;
+ import android.os.ServiceSpecificException;
+ import android.system.ErrnoException;
++import android.util.Log;
+ 
+ import com.android.internal.annotations.VisibleForTesting;
+ import com.android.modules.utils.build.SdkLevel;
+@@ -97,7 +99,12 @@ public class NetworkStackBpfNetMaps {
+                 return new BpfMap<>(CONFIGURATION_MAP_PATH, BpfMap.BPF_F_RDONLY,
+                         S32.class, U32.class);
+             } catch (ErrnoException e) {
+-                throw new IllegalStateException("Cannot open configuration map", e);
++                // [mocha 2026-12-01] On this 3.10 kernel the 32-bit bpf() syscall is
++                // stubbed to ENOSYS, so every BpfMap open fails. Degrade to null instead
++                // of throwing: the callers fall back to safe defaults, and the network
++                // stack survives instead of crashing (and taking system_server with it).
++                Log.w(TAG, "Cannot open configuration map, BPF unavailable: " + e);
++                return null;
+             }
+         }
+ 
+@@ -107,7 +114,8 @@ public class NetworkStackBpfNetMaps {
+                 return new BpfMap<>(UID_OWNER_MAP_PATH, BpfMap.BPF_F_RDONLY,
+                         S32.class, UidOwnerValue.class);
+             } catch (ErrnoException e) {
+-                throw new IllegalStateException("Cannot open uid owner map", e);
++                Log.w(TAG, "Cannot open uid owner map, BPF unavailable: " + e);
++                return null;
+             }
+         }
+ 
+@@ -117,7 +125,8 @@ public class NetworkStackBpfNetMaps {
+                 return new BpfMap<>(DATA_SAVER_ENABLED_MAP_PATH, BpfMap.BPF_F_RDONLY, S32.class,
+                         U8.class);
+             } catch (ErrnoException e) {
+-                throw new IllegalStateException("Cannot open data saver enabled map", e);
++                Log.w(TAG, "Cannot open data saver enabled map, BPF unavailable: " + e);
++                return null;
+             }
+         }
+     }
+@@ -132,6 +141,7 @@ public class NetworkStackBpfNetMaps {
+      *                                  cause of the failure.
+      */
+     public boolean isChainEnabled(final int chain) {
++        if (mConfigurationMap == null) return false;
+         return BpfNetMapsUtils.isChainEnabled(mConfigurationMap, chain);
+     }
+ 
+@@ -147,6 +157,7 @@ public class NetworkStackBpfNetMaps {
+      *                                  cause of the failure.
+      */
+     public int getUidRule(final int chain, final int uid) {
++        if (mUidOwnerMap == null) return FIREWALL_RULE_ALLOW;
+         return BpfNetMapsUtils.getUidRule(mUidOwnerMap, chain, uid);
+     }
+ 
+@@ -164,6 +175,7 @@ public class NetworkStackBpfNetMaps {
+      * @hide
+      */
+     public boolean isUidNetworkingBlocked(final int uid, boolean isNetworkMetered) {
++        if (mConfigurationMap == null) return false;
+         return BpfNetMapsUtils.isUidNetworkingBlocked(uid, isNetworkMetered,
+                 mConfigurationMap, mUidOwnerMap, mDataSaverEnabledMap);
+     }
+@@ -182,6 +194,7 @@ public class NetworkStackBpfNetMaps {
+      *                                  cause of the failure.
+      */
+     public boolean getDataSaverEnabled() {
++        if (mDataSaverEnabledMap == null) return false;
+         return BpfNetMapsUtils.getDataSaverEnabled(mDataSaverEnabledMap);
+     }
+ }
