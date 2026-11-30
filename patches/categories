@@ -77,3 +77,8 @@ usb      packages/modules/adb
 # filter jumped to heap garbage (0xfffffffe Oops in dhd_rxf a few ms after WiFi
 # associated - DHCP's filter runs on the first received frame).
 kernel   kernel/xiaomi/mocha
+
+# lmkd reads /proc/zoneinfo for free-memory bookkeeping; on a 3.10 kernel there
+# is no "per-node stats" section so the parser skipped everything and never killed
+# processes under memory pressure.
+memory   system/memory
