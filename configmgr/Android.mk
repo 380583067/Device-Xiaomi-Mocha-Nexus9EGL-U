@@ -20,7 +20,13 @@ LOCAL_PATH := $(call my-dir)
 include $(CLEAR_VARS)
 
 LOCAL_MODULE := libaudiohalcm
-LOCAL_MODULE_PATH := $(TARGET_OUT_SHARED_LIBRARIES)
+# [mocha 2026-12-01] Install into /vendor/lib, not /system/lib. This is a
+# dependency of the vendor audio HAL (audio.primary.tegra.so), and on Android
+# 15 the vendor linker namespace ("default") cannot see system libraries that
+# are not in the VNDK allowlist. With it in /system/lib the HAL dlopen failed
+# with "library libaudiohalcm.so not found ... in namespace (default)", the
+# primary output never opened and there was no sound at all.
+LOCAL_MODULE_PATH := $(TARGET_OUT_VENDOR_SHARED_LIBRARIES)
 LOCAL_MODULE_TAGS := optional
 LOCAL_VENDOR_MODULE := true
 LOCAL_CFLAGS += -Werror -Wno-error=unused-parameter -Wno-unused-parameter
