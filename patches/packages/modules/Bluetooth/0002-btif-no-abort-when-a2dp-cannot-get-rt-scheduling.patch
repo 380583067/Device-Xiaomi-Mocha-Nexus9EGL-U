@@ -1,0 +1,44 @@
+From 9593a1dc681478c612ba9ba296f2f26a9a68baf5 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Tue, 1 Dec 2026 00:15:55 +0800
+Subject: [PATCH] btif: do not abort when A2DP source cannot get real-time
+ scheduling
+
+Second fatal() on the SCHED_FIFO path: stack/btu/main_thread.cc was fixed
+earlier, but btif_a2dp_source_startup_delayed() aborts the same way as soon as
+the A2DP source thread starts, i.e. a few seconds after boot:
+
+    Abort message: 'system/btif/src/btif_a2dp_source.cc:454
+                    btif_a2dp_source_startup_delayed: unable to enable real
+                    time scheduling'
+
+This 3.10 kernel does not grant SCHED_FIFO to the bluetooth process, so the
+check can never pass and com.android.bluetooth crash-loops forever, taking the
+whole Bluetooth profile set with it. Degrade to an error like the main thread
+does; only A2DP jitter is affected.
+
+Change-Id: I3ffaadc691af5a4a6f7b5781b23fa620883e15b4
+---
+ system/btif/src/btif_a2dp_source.cc | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/system/btif/src/btif_a2dp_source.cc b/system/btif/src/btif_a2dp_source.cc
+index a7ba4fa..64e0ad1 100644
+--- a/system/btif/src/btif_a2dp_source.cc
++++ b/system/btif/src/btif_a2dp_source.cc
+@@ -451,7 +451,14 @@ static void btif_a2dp_source_startup_delayed() {
+   log::info("state={}", btif_a2dp_source_cb.StateStr());
+   if (!btif_a2dp_source_thread.EnableRealTimeScheduling()) {
+ #if defined(__ANDROID__)
+-    log::fatal("unable to enable real time scheduling");
++    /* [mocha 2026-12-01] This 3.10 kernel/sepolicy never grants SCHED_FIFO to
++     * the bluetooth process, and this is the second fatal() on that path (the
++     * first one was in stack/btu/main_thread.cc). Aborting here killed
++     * com.android.bluetooth a few seconds after every boot, right after the
++     * stack came up, which is what made the device look like it was boot
++     * looping. Degrade to a warning: A2DP audio jitter is affected, the
++     * profile itself keeps working. */
++    log::error("unable to enable real time scheduling");
+ #endif
+   }
+   if (!bluetooth::audio::a2dp::init(local_thread(), &a2dp_stream_callbacks,

@@ -1,0 +1,54 @@
+From ee50c2b44d5ef592f3ee0dd029c86150bb53aa16 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Tue, 1 Dec 2026 00:15:32 +0800
+Subject: [PATCH] filter: SK_RUN_FILTER must run the bpf_prog, not the
+ sk_filter
+
+The eBPF backport made struct sk_filter a container:
+
+    struct sk_filter { atomic_t refcnt; struct rcu_head rcu; struct bpf_prog *prog; };
+
+but SK_RUN_FILTER() kept calling BPF_PROG_RUN() with the container pointer,
+so bpf_call_func() read bpf_func from offset 20 of struct sk_filter instead of
+offset 20 of struct bpf_prog - past the end of the 16 byte container, into
+unrelated heap. Every AF_PACKET socket with a classic BPF filter therefore
+jumped to whatever lived there:
+
+    Unable to handle kernel paging request at virtual address fffffffe
+    Internal error: Oops: 80000207 [#1] PREEMPT SMP ARM
+    CPU: 3 PID: 161 Comm: dhd_rxf
+    PC is at 0xfffffffe
+    LR is at packet_rcv+0x80/0x36c
+
+That is the freeze users hit a few milliseconds after WiFi associated: DHCP
+opens an AF_PACKET socket, installs a filter, and the first received frame
+runs it from dhd_rxf. The same latent bug affected xt_bpf and the team
+load-balance mode, both of which also pass struct sk_filter *.
+
+Match mainline Linux and dereference ->prog.
+
+Change-Id: Id28895780ea3759ad664e9a4196cb272cdc7b6d1
+---
+ include/linux/filter.h | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/include/linux/filter.h b/include/linux/filter.h
+index 799d5f79..4081d381 100644
+--- a/include/linux/filter.h
++++ b/include/linux/filter.h
+@@ -483,7 +483,14 @@ static inline void bpf_jit_set_header_magic(struct bpf_binary_header *hdr)
+ #endif
+ 
+ #define BPF_PROG_RUN(filter, ctx)  bpf_call_func(filter, ctx)
+-#define SK_RUN_FILTER(filter, skb)	BPF_PROG_RUN(filter, skb)
++/* [mocha 2026-12-01] SK_RUN_FILTER takes a struct sk_filter *, not a
++ * struct bpf_prog *. The eBPF backport dropped the ->prog dereference, so
++ * every caller (af_packet run_filter, xt_bpf, team lb) read bpf_func from the
++ * wrong offset inside struct sk_filter and jumped to whatever heap garbage
++ * lived there. That is the 0xfffffffe Oops in dhd_rxf that froze the device a
++ * few milliseconds after wpa_supplicant associated, because DHCP opens an
++ * AF_PACKET socket with a BPF filter and the first RX packet runs it. */
++#define SK_RUN_FILTER(filter, skb)	BPF_PROG_RUN((filter)->prog, skb)
+ 
+ #define BPF_SKB_CB_LEN QDISC_CB_PRIV_LEN
+ 

@@ -71,3 +71,9 @@ runtime  external/boringssl
 # adbd on a 3.10 kernel: functionfs has no AIO, so adbd must fall back to
 # blocking endpoint I/O or the host never gets past "offline".
 usb      packages/modules/adb
+
+# Kernel: the eBPF backport turned struct sk_filter into a container but left
+# SK_RUN_FILTER() passing the container to BPF_PROG_RUN(), so every AF_PACKET
+# filter jumped to heap garbage (0xfffffffe Oops in dhd_rxf a few ms after WiFi
+# associated - DHCP's filter runs on the first received frame).
+kernel   kernel/xiaomi/mocha
