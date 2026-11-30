@@ -45,7 +45,15 @@ LOCAL_C_INCLUDES += \
 LOCAL_HEADER_LIBRARIES := libnativebase_headers libcamera_metadata_headers
 
 LOCAL_32_BIT_ONLY := true
-LOCAL_MODULE_PATH := $(TARGET_OUT_SHARED_LIBRARIES)/hw
+# [2026-11-30] Install into the vendor HW dir, not /system/lib/hw. On Android 15
+# the camera HAL is loaded by android.hardware.camera.provider@2.4-service, which
+# is a vendor process running with the vendor linker namespace: /system/lib/hw is
+# not on its search path, so hw_get_module() failed, CameraProvider_2_4::init()
+# returned false and cameraserver reported "Number of camera devices: 0".
+# Verified on device: copying camera.tegra.so to /vendor/lib/hw makes both
+# cameras appear again.
+LOCAL_PROPRIETARY_MODULE := true
+LOCAL_MODULE_RELATIVE_PATH := hw
 
 LOCAL_MODULE := camera.$(TARGET_BOARD_PLATFORM)
 LOCAL_MODULE_TAGS := optional
@@ -53,7 +61,6 @@ LOCAL_MODULE_TAGS := optional
 BUILD_BROKEN_VNDK_USAGE := true
 LOCAL_PRIVATE_PLATFORM_APIS := true
 LOCAL_VENDOR_MODULE := false
-LOCAL_PROPRIETARY_MODULE := false
 
 include $(BUILD_SHARED_LIBRARY)
 
