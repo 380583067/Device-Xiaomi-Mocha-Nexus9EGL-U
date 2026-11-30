@@ -761,3 +761,10 @@ PRODUCT_BROKEN_VERIFY_USES_LIBRARIES := true
 # component (status bar, notifications, keyguard animations) and on this
 # software-composited 2 GB board its JIT warm-up shows as visible jank.
 PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI
+
+# [2026-11-30 unattended-debug] headless bring-up: nobody is at the tablet to
+# tap "Allow USB debugging", so system-mode adb would sit unauthorised forever.
+# Disable adb auth (userdebug tree; adb root still requires ro.debuggable=1,
+# which userdebug already has).
+PRODUCT_SYSTEM_PROPERTIES += \
+    ro.adb.secure=0
