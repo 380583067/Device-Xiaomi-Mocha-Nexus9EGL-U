@@ -1,0 +1,172 @@
+From 5caf0d69c181cb3ffd9c6ac93722510ba9dd0ef9 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Mon, 30 Nov 2026 14:06:55 +0800
+Subject: [PATCH] RenderEngine: optional EGLImage/GL_TEXTURE_2D path for blob
+ buffers
+
+Skia builds its texture through GrAHardwareBufferUtils, which needs
+EGL_ANDROID_get_native_client_buffer. The 2015 Tegra EGL does not implement the
+extension, so every layer texture comes out invalid and the layer is skipped
+(black screen, though the system survives).
+
+Add an opt-in fallback (debug.re.legacy_egl) that creates the EGLImage from the
+buffer's native handle with eglCreateImageKHR() and binds it to a plain
+GL_TEXTURE_2D, which is something the blob's sampler can accept. Disabled by
+default: the experiment must not be able to regress the boot. Also log the
+buffer descriptor (size/stride/format/usage) on failure so the next boot tells
+us what the blob actually handed over.
+
+Change-Id: I06f3e6b4344c1d0bede6c0953358758284ee64be
+---
+ .../skia/compat/GaneshBackendTexture.cpp      | 90 ++++++++++++++++++-
+ .../skia/compat/GaneshBackendTexture.h        |  9 ++
+ 2 files changed, 95 insertions(+), 4 deletions(-)
+
+diff --git a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
+index 2194d01..dc2d664 100644
+--- a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
++++ b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
+@@ -35,6 +35,17 @@
+ #include <common/trace.h>
+ #include <log/log_main.h>
+ 
++#include <android-base/properties.h>
++
++#include <EGL/egl.h>
++#include <EGL/eglext.h>
++#include <GLES2/gl2.h>
++#include <GLES2/gl2ext.h>
++
++#include <system/window.h>
++
++#include <inttypes.h>
++
+ namespace android::renderengine::skia {
+ 
+ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
+@@ -76,12 +87,80 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
+         // and the device bootloops without a working adb. Skip the layer
+         // instead (makeImage returns nullptr and drawLayers continues).
+         ALOGE("Failed to create a valid texture. [%p]:[%d,%d] isProtected:%d "
+-              "isWriteable:%d format:%d",
+-              this, desc.width, desc.height, createProtectedImage, isOutputBuffer,
+-              desc.format);
++              "isWriteable:%d format:%d stride:%d usage:%" PRIu64,
++              this, desc.width, desc.height, createProtectedImage, isOutputBuffer, desc.format,
++              desc.stride, desc.usage);
++
++        if (android::base::GetBoolProperty("debug.re.legacy_egl", false)) {
++            tryLegacyEglImageTexture(buffer, desc);
++        }
+     }
+ }
+ 
++// [mocha 2026-11-30] Wrap the blob buffer into an EGLImage and a GL_TEXTURE_2D, then
++// hand that texture to Skia. The image and the texture are intentionally leaked: the
++// blob's teardown path crashes (see the destructor) and this is a bring-up device.
++void GaneshBackendTexture::tryLegacyEglImageTexture(AHardwareBuffer* buffer,
++                                                    const AHardwareBuffer_Desc& desc) {
++    const auto* anwb = reinterpret_cast<const ANativeWindowBuffer*>(buffer);
++    if (anwb->handle == nullptr) {
++        ALOGE("legacy_egl: buffer has no native handle");
++        return;
++    }
++
++    EGLDisplay display = eglGetCurrentDisplay();
++    if (display == EGL_NO_DISPLAY) {
++        ALOGE("legacy_egl: no current EGLDisplay");
++        return;
++    }
++
++    auto createImage =
++            reinterpret_cast<PFNEGLCREATEIMAGEKHRPROC>(eglGetProcAddress("eglCreateImageKHR"));
++    auto targetTexture = reinterpret_cast<PFNGLEGLIMAGETARGETTEXTURE2DOESPROC>(
++            eglGetProcAddress("glEGLImageTargetTexture2DOES"));
++    if (createImage == nullptr || targetTexture == nullptr) {
++        ALOGE("legacy_egl: eglCreateImageKHR/glEGLImageTargetTexture2DOES missing");
++        return;
++    }
++
++    const EGLint attrs[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
++    EGLImageKHR image =
++            createImage(display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID,
++                        reinterpret_cast<EGLClientBuffer>(const_cast<native_handle_t*>(anwb->handle)), attrs);
++    if (image == EGL_NO_IMAGE_KHR) {
++        ALOGE("legacy_egl: eglCreateImageKHR failed err=0x%x", eglGetError());
++        return;
++    }
++
++    GLuint texture = 0;
++    glGenTextures(1, &texture);
++    glBindTexture(GL_TEXTURE_2D, texture);
++    targetTexture(GL_TEXTURE_2D, reinterpret_cast<GLeglImageOES>(image));
++    const GLenum glError = glGetError();
++    glBindTexture(GL_TEXTURE_2D, 0);
++    if (glError != GL_NO_ERROR) {
++        ALOGE("legacy_egl: glEGLImageTargetTexture2DOES failed err=0x%x", glError);
++        return;
++    }
++
++    GrGLTextureInfo info;
++    info.fTarget = GL_TEXTURE_2D;
++    info.fID = texture;
++    info.fFormat = GL_RGBA;
++    mBackendTexture =
++            GrBackendTextures::MakeGL(desc.width, desc.height, skgpu::Mipmapped::kNo, info);
++    if (!mBackendTexture.isValid()) {
++        ALOGE("legacy_egl: GrBackendTextures::MakeGL rejected the texture");
++        return;
++    }
++
++    mDeleteProc = nullptr;
++    mUpdateProc = nullptr;
++    mImageCtx = nullptr;
++    ALOGI("legacy_egl: wrapped %dx%d stride=%d format=%d as GL_TEXTURE_2D id=%u", desc.width,
++          desc.height, desc.stride, desc.format, texture);
++}
++
+ GaneshBackendTexture::~GaneshBackendTexture() {
+     if (mBackendTexture.isValid()) {
+         // [mocha 2026-11-29] Unconditionally leak the GL image: mDeleteProc
+@@ -106,7 +185,10 @@ sk_sp<SkImage> GaneshBackendTexture::makeImage(SkAlphaType alphaType, ui::Datasp
+         return nullptr;
+     }
+     if (mBackendTexture.isValid()) {
+-        mUpdateProc(mImageCtx, mGrContext.get());
++        // [mocha 2026-11-30] mUpdateProc is null for textures we wrapped ourselves.
++        if (mUpdateProc != nullptr) {
++            mUpdateProc(mImageCtx, mGrContext.get());
++        }
+     }
+ 
+     const SkColorType colorType = colorTypeForImage(alphaType);
+diff --git a/libs/renderengine/skia/compat/GaneshBackendTexture.h b/libs/renderengine/skia/compat/GaneshBackendTexture.h
+index 7c16575..1b37b44 100644
+--- a/libs/renderengine/skia/compat/GaneshBackendTexture.h
++++ b/libs/renderengine/skia/compat/GaneshBackendTexture.h
+@@ -24,6 +24,7 @@
+ #include <include/gpu/ganesh/GrDirectContext.h>
+ 
+ #include <android-base/macros.h>
++#include <android/hardware_buffer.h>
+ 
+ namespace android::renderengine::skia {
+ 
+@@ -47,6 +48,14 @@ private:
+ 
+     void logFatalTexture(const char* msg, ui::Dataspace dataspace, SkColorType colorType);
+ 
++    // [mocha 2026-11-30] Skia's AHardwareBuffer path needs
++    // EGL_ANDROID_get_native_client_buffer, which the 2015 Tegra blob EGL does not
++    // implement, so MakeGLBackendTexture fails for every layer. This builds the
++    // texture ourselves: eglCreateImageKHR() from the buffer's native handle, bind
++    // it to a plain GL_TEXTURE_2D and wrap that. Opt-in via debug.re.legacy_egl so a
++    // failed experiment cannot regress the boot.
++    void tryLegacyEglImageTexture(AHardwareBuffer* buffer, const AHardwareBuffer_Desc& desc);
++
+     const sk_sp<GrDirectContext> mGrContext;
+     GrBackendTexture mBackendTexture;
+     GrAHardwareBufferUtils::DeleteImageProc mDeleteProc;
+-- 
+2.53.0
+
