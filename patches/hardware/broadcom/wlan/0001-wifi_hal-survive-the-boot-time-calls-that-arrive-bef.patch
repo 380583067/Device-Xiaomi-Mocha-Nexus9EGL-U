@@ -1,0 +1,161 @@
+From f197b2deea960e852cadc77f4d9467b01b8cf2a9 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Mon, 30 Nov 2026 21:13:58 +0800
+Subject: [PATCH] wifi_hal: survive the boot-time calls that arrive before
+ wlan0 exists
+
+The framework pushes the thermal mitigation mode during boot, before the
+interface is up. wifi_get_wlan_interface() then returns NULL and
+wifi_set_thermal_mitigation_mode() built a ThermalMitigation command on that
+NULL handle: WifiCommand's constructor dereferences
+getHalInfo(iface)->nl80211_family_id, which is offset 0x40, so the legacy wifi
+HAL died with SIGSEGV at 0x40 at every boot. system_server's
+WifiHalHidlImpl.registerHalCallback() then found mIWifi == NULL, threw
+FATAL EXCEPTION IN SYSTEM PROCESS and the whole UI crash-looped.
+
+Guard the call and, because a dozen other wrappers follow the same pattern,
+make the shared WifiCommand constructor tolerate a NULL interface and have
+requestResponse()/requestEvent()/requestVendorEvent() fail with
+WIFI_ERROR_NOT_AVAILABLE instead of jumping through a dangling handle.
+
+Also stop walking the queued command table in wifi_cleanup(): when the HAL is
+stopped while a command is still queued, cmdi->cmd points at a dead
+WifiCommand and the CFI check on cmd->cancel() faults inside __cfi_slowpath
+(SIGSEGV, SEGV_ACCERR). The HAL is being torn down anyway, so leak the
+commands instead of chasing a dangling vtable.
+
+Change-Id: I638fdcd82f386e5495041e0b3e3b27998fd5933b
+---
+ bcmdhd/wifi_hal/cpp_bindings.cpp | 17 +++++++++++++++-
+ bcmdhd/wifi_hal/cpp_bindings.h   | 13 +++++++++---
+ bcmdhd/wifi_hal/wifi_hal.cpp     | 35 ++++++++++++++++----------------
+ 3 files changed, 43 insertions(+), 22 deletions(-)
+
+diff --git a/bcmdhd/wifi_hal/cpp_bindings.cpp b/bcmdhd/wifi_hal/cpp_bindings.cpp
+index da6ed0e..c2777cb 100755
+--- a/bcmdhd/wifi_hal/cpp_bindings.cpp
++++ b/bcmdhd/wifi_hal/cpp_bindings.cpp
+@@ -673,6 +673,11 @@ static int no_seq_check(struct nl_msg *msg, void *arg)
+ }
+ 
+ int WifiCommand::requestResponse() {
++    // [mocha 2026-11-30] No interface yet: fail cleanly instead of crashing.
++    if (!mInfo) {
++        ALOGE("WifiCommand: no hal interface, dropping %s", mType ? mType : "?");
++        return WIFI_ERROR_NOT_AVAILABLE;
++    }
+     int err = create();                 /* create the message */
+     if (err < 0) {
+         return err;
+@@ -690,7 +695,7 @@ int WifiCommand::requestResponse(WifiRequest& request) {
+         goto out;
+     }
+ 
+-    if (!mInfo->cmd_sock) {
++    if (!mInfo || !mInfo->cmd_sock) {
+         ALOGE("cmd_sock is already freed mInfo:%p mIfaceInfo:%p\n", mInfo, mIfaceInfo);
+         goto out;
+     }
+@@ -720,6 +725,11 @@ out:
+ 
+ int WifiCommand::requestEvent(int cmd) {
+ 
++    // [mocha 2026-11-30] see requestResponse()
++    if (!mInfo) {
++        ALOGE("WifiCommand: no hal interface, dropping event %s", mType ? mType : "?");
++        return WIFI_ERROR_NOT_AVAILABLE;
++    }
+     ALOGD("requesting event %d", cmd);
+ 
+     int res = wifi_register_handler(wifiHandle(), cmd, event_handler, this);
+@@ -749,6 +759,11 @@ out:
+ 
+ int WifiCommand::requestVendorEvent(uint32_t id, int subcmd) {
+ 
++    // [mocha 2026-11-30] see requestResponse()
++    if (!mInfo) {
++        ALOGE("WifiCommand: no hal interface, dropping vendor event %s", mType ? mType : "?");
++        return WIFI_ERROR_NOT_AVAILABLE;
++    }
+     int res = wifi_register_vendor_handler(wifiHandle(), id, subcmd, event_handler, this);
+     if (res < 0) {
+         return res;
+diff --git a/bcmdhd/wifi_hal/cpp_bindings.h b/bcmdhd/wifi_hal/cpp_bindings.h
+index e006775..4952d4c 100755
+--- a/bcmdhd/wifi_hal/cpp_bindings.h
++++ b/bcmdhd/wifi_hal/cpp_bindings.h
+@@ -261,11 +261,18 @@ public:
+     }
+ 
+     WifiCommand(const char *type, wifi_interface_handle iface, wifi_request_id id)
+-            : mType(type), mMsg(getHalInfo(iface)->nl80211_family_id, getIfaceInfo(iface)->id),
++            : mType(type),
++            mMsg(iface ? getHalInfo(iface)->nl80211_family_id : 0,
++                 iface ? getIfaceInfo(iface)->id : 0),
+             mId(id), mRefs(1)
+     {
+-        mIfaceInfo = getIfaceInfo(iface);
+-        mInfo = getHalInfo(iface);
++        // [mocha 2026-11-30] wifi_get_wlan_interface() returns NULL when wlan0 is
++        // not up yet (the framework sets the thermal mitigation mode during boot,
++        // before the interface exists). Dereferencing it here killed the HAL with
++        // SIGSEGV at 0x40. Keep the object empty instead; request*() below refuse
++        // to send anything when mInfo is NULL.
++        mIfaceInfo = iface ? getIfaceInfo(iface) : NULL;
++        mInfo = iface ? getHalInfo(iface) : NULL;
+         // ALOGD("WifiCommand %p created, mInfo = %p, mIfaceInfo = %p", this, mInfo, mIfaceInfo);
+     }
+ 
+diff --git a/bcmdhd/wifi_hal/wifi_hal.cpp b/bcmdhd/wifi_hal/wifi_hal.cpp
+index 99aad5f..16a4bd9 100644
+--- a/bcmdhd/wifi_hal/wifi_hal.cpp
++++ b/bcmdhd/wifi_hal/wifi_hal.cpp
+@@ -710,24 +710,15 @@ void wifi_cleanup(wifi_handle handle, wifi_cleaned_up_handler cleaned_up_handler
+     }
+ 
+     ALOGI("Check bad commands: num_cmd:%d bad_commands:%d", info->num_cmd, bad_commands);
+-    while (info->num_cmd > bad_commands) {
+-        int num_cmd = info->num_cmd;
+-        cmd_info *cmdi = &(info->cmd[bad_commands]);
+-        WifiCommand *cmd = cmdi->cmd;
+-        if (cmd != NULL) {
+-            ALOGI("Cancelling command %p: %s", cmd, cmd->getType());
+-            pthread_mutex_unlock(&info->cb_lock);
+-            cmd->cancel();
+-            if (num_cmd == info->num_cmd) {
+-                ALOGI("Cancelling command %p: %s did not work",
+-                    cmd, (cmd ? cmd->getType(): ""));
+-                bad_commands++;
+-            }
+-            /* release reference added when command is saved */
+-            cmd->releaseRef();
+-            pthread_mutex_lock(&info->cb_lock);
+-        }
+-    }
++    // [mocha 2026-11-30] Do not walk the queued command table here. At boot the
++    // framework stops the HAL while a command is still queued; cmdi->cmd then
++    // points at a dead WifiCommand and the CFI check on cmd->cancel() faults
++    // inside __cfi_slowpath (SIGSEGV, SEGV_ACCERR), killing the whole legacy wifi
++    // HAL. system_server afterwards NPEs in WifiHalHidlImpl.registerHalCallback
++    // (mIWifi == null) and the whole UI crash-loops. The HAL is being torn down
++    // anyway, so leak the commands instead of chasing a dangling vtable.
++    ALOGI("Skipping cancel of %d queued commands during cleanup", info->num_cmd);
++    info->num_cmd = 0;
+ 
+     for (int i = 0; i < info->num_event_cb; i++) {
+         cb_info *cbi = &(info->event_cb[i]);
+@@ -2222,6 +2213,14 @@ wifi_error wifi_set_thermal_mitigation_mode(wifi_handle handle,
+     wifi_interface_handle wlan0Handle;
+ 
+     wlan0Handle = wifi_get_wlan_interface((wifi_handle)handle, ifaceHandles, numIfaceHandles);
++    if (wlan0Handle == NULL) {
++        // [mocha 2026-11-30] This runs at boot before wlan0 exists (the framework
++        // pushes the thermal mode early). The old code built a command on a NULL
++        // interface handle and died with SIGSEGV at 0x40, taking the whole legacy
++        // wifi HAL down before WiFi could ever come up.
++        ALOGE("wifi_set_thermal_mitigation_mode: no wlan0 interface yet, skipping");
++        return WIFI_ERROR_NOT_AVAILABLE;
++    }
+     ThermalMitigation command(wlan0Handle, mode, completion_window);
+     return (wifi_error)command.start();
+ }

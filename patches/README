@@ -43,6 +43,26 @@ grouping lives in `patches/categories` instead:
   camera  frameworks/av/0001 (vendor CameraParameter passthrough used by the
           mocha camera HAL).
 
+  display frameworks/native/0001-0012 and external/skia/0001. The first two
+          are the galaxys7 responsiveness tuning (no gpuservice, no HWC
+          backpressure); the rest carry the bring-up series: GraphicBuffer
+          shrunk back to the layout the 2015 gralloc blob allocates, the
+          RenderEngine lifetime fixes (skip instead of dying, never free an
+          AutoBackendTexture that a cache still points at), the Skia patch that
+          binds AHardwareBuffer layers as GL_TEXTURE_2D (Ganesh cannot sample
+          GL_TEXTURE_EXTERNAL_OES, which used to leave every layer black), and
+          SurfaceFlinger honouring persist.sf.force_gpu_composition again
+          (the Tegra composer blob UAFs in NvGrDecompressBuffer and takes
+          zygote with it).
+
+  bluetooth packages/modules/Bluetooth/0001: the GD stack treats an unavailable
+          SCHED_FIFO as fatal, which this 3.10 kernel always is; degrade it to
+          an error so the stack starts.
+
+  runtime art/0009 (RWX JIT fallback for system_server on a kernel without
+          dual-mapping) and external/boringssl/0001 (keep CBS_init exported for
+          the 2014 vendor blobs).
+
 Framework compatibility notes
 -----------------------------
 

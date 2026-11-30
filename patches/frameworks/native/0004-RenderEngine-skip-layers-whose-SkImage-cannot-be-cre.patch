@@ -1,7 +1,8 @@
 From 779d49b75d209a79f85761692e538a6be5b259b9 Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
 Date: Sun, 29 Nov 2026 22:02:26 +0800
-Subject: [PATCH] RenderEngine: skip layers whose SkImage cannot be created
+Subject: [PATCH 04/12] RenderEngine: skip layers whose SkImage cannot be
+ created
 
 The NVIDIA blob gralloc has no AHardwareBuffer support and hands out
 EXTERNAL_OES textures that Skia refuses to wrap into an SkImage.
@@ -80,6 +81,3 @@ index 88282e7..0c5ac30 100644
      }
      return image;
  }
--- 
-2.53.0
-

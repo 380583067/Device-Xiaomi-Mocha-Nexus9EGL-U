@@ -1,0 +1,35 @@
+From cec44953a5e33e2465da0eed3ab192bed0d60678 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Mon, 30 Nov 2026 21:13:58 +0800
+Subject: [PATCH] btu: do not abort when real-time scheduling is unavailable
+
+This 3.10 kernel (and its sepolicy) does not let the bluetooth process take
+SCHED_FIFO. main_thread_start_up() treats that as fatal on Android, so the
+stack aborted during every start and com.android.bluetooth crash-looped from
+boot, which also kept the crash buffer and tombstoned busy.
+
+Degrade it to an error like the non-Android build already does. Audio latency
+suffers, functionality does not.
+
+Change-Id: I88e8a2b14df9e723fb0c75ab640af11af13cab73
+---
+ system/stack/btu/main_thread.cc | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/system/stack/btu/main_thread.cc b/system/stack/btu/main_thread.cc
+index 6223e66..89e0f37 100644
+--- a/system/stack/btu/main_thread.cc
++++ b/system/stack/btu/main_thread.cc
+@@ -69,7 +69,11 @@ void main_thread_start_up() {
+   }
+   if (!main_thread.EnableRealTimeScheduling()) {
+ #if defined(__ANDROID__)
+-    log::fatal("unable to enable real time scheduling");
++    // [mocha 2026-11-30] This 3.10 kernel + sepolicy does not let the bluetooth
++    // process take SCHED_FIFO, and aborting here means the BT stack never starts
++    // (com.android.bluetooth crash-loops with SIGABRT). Degrade to a warning like
++    // the non-Android build does; audio latency suffers, functionality does not.
++    log::error("unable to enable real time scheduling");
+ #else
+     log::error("unable to enable real time scheduling");
+ #endif

@@ -1,8 +1,8 @@
 From 1ed174a5b397123555d5e560b9a5def572e493a3 Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
 Date: Mon, 30 Nov 2026 09:39:57 +0800
-Subject: [PATCH] RenderEngine: cache failed textures, never tear down blob GL
- images
+Subject: [PATCH 08/12] RenderEngine: cache failed textures, never tear down
+ blob GL images
 
 Two more crash paths on the Tegra blob, all ending in
 AutoBackendTexture::CleanupManager::cleanup():
@@ -132,6 +132,3 @@ index ee13bf1..313840a 100644
      GraphicBufferTail& tail() const;
      void releaseTail() const;
  
--- 
-2.53.0
-

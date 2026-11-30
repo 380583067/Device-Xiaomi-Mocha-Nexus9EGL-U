@@ -1,7 +1,7 @@
-From d5f85563cd37ac038c02e35e1d0fb08f5f3c2a1b Mon Sep 17 00:00:00 2001
+From b26d573acac86703b6a839430cbc35f6a964b244 Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
 Date: Mon, 30 Nov 2026 14:53:01 +0800
-Subject: [PATCH] RenderEngine: never destroy AutoBackendTextures during
+Subject: [PATCH 11/12] RenderEngine: never destroy AutoBackendTextures during
  bring-up
 
 With the blob's failing textures and a plain (non-atomic) mUsageCount shared
@@ -70,6 +70,3 @@ index a570ad0..c229efe 100644
      };
  
      // Local reference that supports RAII-style management of an AutoBackendTexture
--- 
-2.53.0
-

@@ -35,13 +35,33 @@ build    build/make
 # Camera vendor parameter passthrough (mocha camera HAL custom keys).
 camera   frameworks/av
 
-# SurfaceFlinger backpressure / gpuservice tuning from the galaxys7 set
-# (responsiveness on a weak GPU, and one fewer binder service to feed).
+# SurfaceFlinger / RenderEngine on the Tegra K1: gpuservice and HWC
+# backpressure tuning from the galaxys7 set, the GraphicBuffer layout that the
+# 2015 gralloc blob needs, the RenderEngine lifetime fixes, and the two pieces
+# that finally make composition work on this EGL stack:
+#   - Skia binds AHardwareBuffer layers as GL_TEXTURE_2D (Ganesh cannot sample
+#     GL_TEXTURE_EXTERNAL_OES, so every layer used to be skipped -> black screen)
+#   - SurfaceFlinger honours persist.sf.force_gpu_composition again (the Tegra
+#     composer blob UAFs in NvGrDecompressBuffer -> crash loop)
 display  frameworks/native
+display  external/skia
 
-# SurfaceFlinger backpressure / gpuservice tuning from the galaxys7 set
-# (responsiveness on a weak GPU, and one fewer binder service to feed).
-display  frameworks/native
+# WiFi on this tree: the legacy bcmdhd HIDL service restored in
+# hardware/lineage/interfaces, the upstream HIDL implementation that A15
+# removed from hardware/interfaces, and the bcmdhd wifi_hal fixes that keep the
+# HAL alive when the framework calls it before wlan0 exists.
+wifi     hardware/lineage/interfaces
+wifi     hardware/interfaces
+wifi     hardware/broadcom/wlan
+
+# Bluetooth: the GD stack aborts when the 3.10 kernel refuses SCHED_FIFO.
+bluetooth packages/modules/Bluetooth
+
+# Runtime compatibility shims: ART falls back to RWX JIT pages because the
+# 3.10 kernel has no dual-mapping support, and libcrypto keeps CBS_init
+# exported for the 2014 vendor blobs.
+runtime  art
+runtime  external/boringssl
 
 # adbd on a 3.10 kernel: functionfs has no AIO, so adbd must fall back to
 # blocking endpoint I/O or the host never gets past "offline".

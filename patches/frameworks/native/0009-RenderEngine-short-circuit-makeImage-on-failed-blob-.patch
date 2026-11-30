@@ -1,7 +1,8 @@
 From 047783c97e277d6311ab595532d2200c089c761c Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
 Date: Mon, 30 Nov 2026 11:20:05 +0800
-Subject: [PATCH] RenderEngine: short-circuit makeImage on failed blob textures
+Subject: [PATCH 09/12] RenderEngine: short-circuit makeImage on failed blob
+ textures
 
 Every makeImage call ran mUpdateProc on the image context, but a
 failed texture's ctx was half-initialized by the blob's EGL and the
@@ -59,6 +60,3 @@ index 17e95c5..2194d01 100644
      if (mBackendTexture.isValid()) {
          mUpdateProc(mImageCtx, mGrContext.get());
      }
--- 
-2.53.0
-
