@@ -768,3 +768,10 @@ PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI
 # which userdebug already has).
 PRODUCT_SYSTEM_PROPERTIES += \
     ro.adb.secure=0
+
+# [2026-11-30 unattended-debug] 15-minute fuse: always fall back to TWRP after
+# 15 minutes of runtime so a new build can be flashed remotely. The fuse also
+# dumps logcat/dmesg to /cache right before rebooting.
+PRODUCT_COPY_FILES += \
+    device/xiaomi/mocha/rootfs/mocha_bootwatch.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mocha_bootwatch.rc \
+    device/xiaomi/mocha/rootfs/mocha_bootwatch.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/mocha_bootwatch.sh
