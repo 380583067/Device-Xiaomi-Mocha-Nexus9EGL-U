@@ -215,6 +215,7 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += \
     camera.device@1.0-impl \
     android.hardware.camera.provider@2.4-impl \
+    android.hardware.camera.provider@2.4-service \
     camera.tegra \
     libcameraservice_mocha \
     libpowerservice_client \
@@ -397,27 +398,26 @@ PRODUCT_COPY_FILES += \
 # Enable nvidia framework enhancements if available
 -include vendor/lineage/product/nvidia.mk
 
-# Codec selection: debug.stagefright.ccodec=0 disables Codec2 entirely, so all
-# software decoding runs through OMX.google.* inside media.codec, using ACodec's
-# SoftwareRenderer (patched for this board's YV12 layout). Both this and the
-# Codec2 path played 1080p H.264 cleanly once patched; Codec2 must stay OFF for
-# a harder reason:
+# Codec selection on Android 15: Codec2 must stay ENABLED.
 #
-#   media.swcodec hosts c2.android.* and its decoder threads map the output
-#   gralloc buffers through tegra's NvGrLock. When a player's process dies
-#   mid-playback - MX Player does this by design, racing two engines in
-#   short-lived child processes - NvGrLock ends up waiting on an internal
-#   mutex that no live thread owns. Every later decoder in that process then
-#   blocks in NvGrLock forever (17 stuck component loopers measured), the
-#   components' release() never returns, MediaPlayerService::getCodecList
-#   stops answering, and every NEW media process - MX itself, Glimpse, VLC,
-#   anything - hangs at MediaCodecList init until media.swcodec and
-#   mediaserver are killed. Killing both restores a working stack with no
-#   further damage, but with ccodec=4 the wedge returns on the next player
-#   that exits mid-decode. Verified across repeated runs 2026-11-24.
+# Android 14 still shipped the OMX software codecs (libstagefright_soft_avcdec /
+# _avcenc and friends inside media.codec), which is why this device used to run
+# with debug.stagefright.ccodec=0: media.swcodec maps decoder output through
+# tegra's NvGrLock, and a player that dies mid-playback could leave that lock
+# owned by no live thread, wedging every later decoder in the process.
 #
-# History of the Codec2 era (kept because the c2-poolmask property below is
-# still honoured if ccodec is ever raised again):
+# Android 15 removed those OMX software components: the platform software codecs
+# now live only in com.android.media.swcodec (c2.android.*). With ccodec=0 the
+# codec list therefore contains no usable software decoder and no encoder at all,
+# so screenrecord dies with "unable to create video/avc codec instance" and video
+# playback has nothing to fall back to. Verified on 2026-11-30.
+#
+# 2 = every c2.android.* component is available and ranked first; that is the
+# configuration this tree needs. The NvGrLock risk is handled by keeping the
+# c2-poolmask below at BUFFERQUEUE|GRALLOC|ION|BLOB.
+#
+# History of the Codec2 era (kept because the c2-poolmask property is still
+# honoured):
 #
 # c2-poolmask must include BUFFERQUEUE: 0xF0000 = ION|GRALLOC|BUFFERQUEUE|BLOB.
 # BLOB-only (0x80000) left the decoder output blocks without a bqId, so under BLAST
@@ -444,7 +444,7 @@ PRODUCT_COPY_FILES += \
 # exactly how the first attempt at this ended up changing nothing.
 PRODUCT_PROPERTY_OVERRIDES += \
     debug.stagefright.c2-poolmask=0xF0000 \
-    debug.stagefright.ccodec=0 \
+    debug.stagefright.ccodec=2 \
     debug.stagefright.omx_default_rank=768 \
     debug.stagefright.omx_default_rank.sw-other=100
 
