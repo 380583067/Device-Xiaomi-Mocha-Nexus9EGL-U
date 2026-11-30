@@ -83,6 +83,13 @@ ro.sf.use_hwc_vsync=1
 # the manual "service call SurfaceFlinger 1008 i32 1" workaround, but
 # effective from the very first frame).
 persist.sf.force_gpu_composition=true
+# [2026-11-30] Skia binds every AHardwareBuffer layer to GL_TEXTURE_EXTERNAL_OES
+# and Ganesh cannot sample an external texture, so SurfaceFlinger skipped every
+# layer and the panel stayed black even though boot completed. With this switch
+# the AHardwareBufferGL path asks for GL_TEXTURE_2D instead (see
+# patches/external/skia/0001); the Tegra EGL blob binds the same EGLImage to 2D
+# without complaint. Without it a clean flash of this ROM boots to a black screen.
+debug.re.legacy_egl=1
 persist.tegra.decompression=disabled
 persist.vendor.tegra.composite.policy=composite-yuv
 persist.sys.ui.hw=true

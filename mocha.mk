@@ -769,9 +769,10 @@ PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI
 PRODUCT_SYSTEM_PROPERTIES += \
     ro.adb.secure=0
 
-# [2026-11-30 unattended-debug] 15-minute fuse: always fall back to TWRP after
-# 15 minutes of runtime so a new build can be flashed remotely. The fuse also
-# dumps logcat/dmesg to /cache right before rebooting.
-PRODUCT_COPY_FILES += \
-    device/xiaomi/mocha/rootfs/mocha_bootwatch.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mocha_bootwatch.rc \
-    device/xiaomi/mocha/rootfs/mocha_bootwatch.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/mocha_bootwatch.sh
+# [2026-11-30 unattended-debug] The 15-minute fuse (mocha_bootwatch) is no longer
+# installed: it was only there for headless bring-up, and it reboots to TWRP by
+# design once its heartbeat file goes stale. The script is kept in rootfs/ so it
+# can be re-enabled by copying it back here when nobody is at the device.
+# PRODUCT_COPY_FILES += \
+#     device/xiaomi/mocha/rootfs/mocha_bootwatch.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mocha_bootwatch.rc \
+#     device/xiaomi/mocha/rootfs/mocha_bootwatch.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/mocha_bootwatch.sh
