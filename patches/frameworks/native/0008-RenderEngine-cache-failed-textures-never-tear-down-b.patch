@@ -1,0 +1,137 @@
+From 1ed174a5b397123555d5e560b9a5def572e493a3 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Mon, 30 Nov 2026 09:39:57 +0800
+Subject: [PATCH] RenderEngine: cache failed textures, never tear down blob GL
+ images
+
+Two more crash paths on the Tegra blob, all ending in
+AutoBackendTexture::CleanupManager::cleanup():
+
+1. A layer whose SkImage creation fails was skipped, but its
+   AutoBackendTexture was then deleted via the deferred cleanup list;
+   tearing down the half-initialized Ganesh texture on the blob's GL
+   context segfaults. Failed textures are now inserted into
+   mTextureCache, so the LocalRef never dies and later frames reuse
+   the cached failed texture instead of re-creating it every frame.
+2. Even successfully created textures crashed when their destructor
+   ran mDeleteProc on the blob's EGL/GLES. The destructor now
+   unconditionally leaks the GL image; bring-up reboots to recovery
+   by itself, so the leak is bounded.
+
+Change-Id: Irecache20261130
+---
+ libs/renderengine/skia/SkiaRenderEngine.cpp     | 15 +++++++++++++++
+ .../skia/compat/GaneshBackendTexture.cpp        | 17 +++++++----------
+ libs/ui/GraphicBuffer.cpp                       |  6 +++---
+ libs/ui/include/ui/GraphicBuffer.h              |  4 +++-
+ 4 files changed, 28 insertions(+), 14 deletions(-)
+
+diff --git a/libs/renderengine/skia/SkiaRenderEngine.cpp b/libs/renderengine/skia/SkiaRenderEngine.cpp
+index 3ad5841..d507f6b 100644
+--- a/libs/renderengine/skia/SkiaRenderEngine.cpp
++++ b/libs/renderengine/skia/SkiaRenderEngine.cpp
+@@ -1047,9 +1047,24 @@ void SkiaRenderEngine::drawLayersInternal(
+             // makeImage returns nullptr (see GaneshBackendTexture). Skip the
+             // layer instead of dereferencing null, so SurfaceFlinger and adb
+             // survive to allow debugging the display stack.
++            //
++            // The failed texture is also inserted into mTextureCache so its
++            // LocalRef never dies: deleting the AutoBackendTexture later (via
++            // CleanupManager) tears down a half-initialized Ganesh texture on
++            // the blob's GL context and segfaults. The cached entry also makes
++            // later frames reuse the same failed texture instead of re-creating
++            // and re-deleting it every frame.
+             if (!image) {
+                 ALOGE("RenderEngine: skipping layer \"%s\", SkImage creation failed",
+                       layer.name.c_str());
++                {
++                    std::lock_guard<std::mutex> lock(mRenderingMutex);
++                    if (mTextureCache.find(item.buffer->getBuffer()->getId()) ==
++                        mTextureCache.end()) {
++                        mTextureCache.insert(
++                                {item.buffer->getBuffer()->getId(), imageTextureRef});
++                    }
++                }
+                 continue;
+             }
+ 
+diff --git a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
+index 76613a6..17e95c5 100644
+--- a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
++++ b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
+@@ -84,16 +84,13 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
+ 
+ GaneshBackendTexture::~GaneshBackendTexture() {
+     if (mBackendTexture.isValid()) {
+-        // [mocha 2026-11-29] mDeleteProc/mImageCtx come from
+-        // GrAHardwareBufferUtils::MakeGLBackendTexture. When the blob gralloc
+-        // half-creates the AHB image, the cleanup callback has been observed
+-        // to crash with SIGBUS (BUS_ADRALN, fault addr 0x5) during deferred
+-        // cleanup. Leak the GL image instead of crashing on the bad ctx.
+-        if (mImageFailed) {
+-            ALOGE("GaneshBackendTexture: skipping delete of failed image ctx");
+-        } else {
+-            mDeleteProc(mImageCtx);
+-        }
++        // [mocha 2026-11-29] Unconditionally leak the GL image: mDeleteProc
++        // tears down an AHB-backed texture through the blob's EGL/GLES, and
++        // every path observed on this device (half-initialized ctx -> SIGBUS
++        // 0x5, fully initialized ctx -> SIGSEGV inside the blob) crashed. The
++        // textures are few and the bring-up device reboots to recovery on its
++        // own, so the leak is bounded and harmless here.
++        ALOGE("GaneshBackendTexture: leaking image ctx on teardown");
+         mBackendTexture = {};
+     }
+ }
+diff --git a/libs/ui/GraphicBuffer.cpp b/libs/ui/GraphicBuffer.cpp
+index 76d5d90..81abaf6 100644
+--- a/libs/ui/GraphicBuffer.cpp
++++ b/libs/ui/GraphicBuffer.cpp
+@@ -105,7 +105,7 @@ AHardwareBuffer const* GraphicBuffer::toAHardwareBuffer() const {
+  * memory as a GraphicBuffer, so an in-object lazy pointer would be read as
+  * garbage on such pseudo-objects (SIGBUS 0x5 / heap corruption).
+  */
+-struct GraphicBuffer::GraphicBufferTail {
++struct GraphicBufferTail {
+     GraphicBufferTail() : id(getUniqueId()), bufferId(-1), generationNumber(0) {}
+     uint64_t id;
+     int32_t bufferId;
+@@ -115,11 +115,11 @@ struct GraphicBuffer::GraphicBufferTail {
+ 
+ namespace {
+ std::mutex gGraphicBufferTailMutex;
+-std::unordered_map<const GraphicBuffer*, GraphicBuffer::GraphicBufferTail*>
++std::unordered_map<const GraphicBuffer*, GraphicBufferTail*>
+         gGraphicBufferTails;
+ }  // namespace
+ 
+-GraphicBuffer::GraphicBufferTail& GraphicBuffer::tail() const {
++GraphicBufferTail& GraphicBuffer::tail() const {
+     std::lock_guard<std::mutex> lock(gGraphicBufferTailMutex);
+     const auto it = gGraphicBufferTails.find(this);
+     if (it != gGraphicBufferTails.end()) {
+diff --git a/libs/ui/include/ui/GraphicBuffer.h b/libs/ui/include/ui/GraphicBuffer.h
+index ee13bf1..313840a 100644
+--- a/libs/ui/include/ui/GraphicBuffer.h
++++ b/libs/ui/include/ui/GraphicBuffer.h
+@@ -56,6 +56,9 @@ using GraphicBufferDeathCallback = std::function<void(void* /*context*/, uint64_
+ // GraphicBuffer
+ // ===========================================================================
+ 
++// [mocha 2026-11-29] heap-allocated tail block; defined in GraphicBuffer.cpp.
++struct GraphicBufferTail;
++
+ class GraphicBuffer
+     : public ANativeObjectBase<ANativeWindowBuffer, GraphicBuffer, RefBase>,
+       public Flattenable<GraphicBuffer>
+@@ -264,7 +267,6 @@ private:
+     void free_handle();
+ 
+     // [mocha 2026-11-29] lazily allocated tail block; see GraphicBuffer.cpp.
+-    struct GraphicBufferTail;
+     GraphicBufferTail& tail() const;
+     void releaseTail() const;
+ 
+-- 
+2.53.0
+
