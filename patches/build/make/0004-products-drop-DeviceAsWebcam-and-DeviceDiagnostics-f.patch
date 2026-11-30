@@ -1,0 +1,30 @@
+From c5e20b8978025e88a2d28b1999457c2db04322b7 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Mon, 30 Nov 2026 21:17:03 +0800
+Subject: [PATCH] products: drop DeviceAsWebcam and DeviceDiagnostics from
+ handheld_system
+
+Both are dead weight on this 2 GB tablet. DeviceAsWebcam runs a persistent
+UID-1000 process (~60 MB RSS) that nothing binds to, and DeviceDiagnostics is
+the same story for a device with no service centre. Removing them from
+PRODUCT_PACKAGES keeps them off the image instead of only disabling them at
+runtime, which is what the bring-up image did first.
+
+Change-Id: If4752a889a94e0649f04007db4bd57f0c4a64a82
+---
+ target/product/handheld_system.mk | 2 --
+ 1 file changed, 2 deletions(-)
+
+diff --git a/target/product/handheld_system.mk b/target/product/handheld_system.mk
+index 2f8cd4c..394f370 100644
+--- a/target/product/handheld_system.mk
++++ b/target/product/handheld_system.mk
+@@ -45,8 +45,6 @@ PRODUCT_PACKAGES += \
+     CaptivePortalLogin \
+     CertInstaller \
+     CredentialManager \
+-    DeviceAsWebcam \
+-    DeviceDiagnostics \
+     DocumentsUI \
+     DownloadProviderUi \
+     EasterEgg \
