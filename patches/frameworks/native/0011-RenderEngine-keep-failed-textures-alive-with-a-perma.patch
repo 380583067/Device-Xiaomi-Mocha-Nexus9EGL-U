@@ -1,0 +1,49 @@
+From df55ef20ec6df8199471a58b667b5ebf6efee49f Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Mon, 30 Nov 2026 11:52:15 +0800
+Subject: [PATCH] RenderEngine: keep failed textures alive with a permanent ref
+
+Follow-up to the failed-texture cache: a failed texture never gets a
+SkImage, so nothing ever counteracted its usage count - the first
+holder to drop its LocalRef drove the count to zero and CleanupManager
+deleted the AutoBackendTexture while other shared_ptr copies were
+still using it (SEGV in LocalRef::colorType inside drawLayersInternal,
+fault addr pointing into freed string data).
+
+Ref on failure too: the texture then lives as long as its cache entry
+(or leaks if the entry is evicted), which is bounded and exactly what
+the bring-up device tolerates.
+
+Change-Id: Ifailtexref20261130
+---
+ libs/renderengine/skia/AutoBackendTexture.cpp | 14 ++++++++------
+ 1 file changed, 8 insertions(+), 6 deletions(-)
+
+diff --git a/libs/renderengine/skia/AutoBackendTexture.cpp b/libs/renderengine/skia/AutoBackendTexture.cpp
+index c7f469a..53eada6 100644
+--- a/libs/renderengine/skia/AutoBackendTexture.cpp
++++ b/libs/renderengine/skia/AutoBackendTexture.cpp
+@@ -67,12 +67,14 @@ sk_sp<SkImage> AutoBackendTexture::makeImage(ui::Dataspace dataspace, SkAlphaTyp
+ 
+     sk_sp<SkImage> image = mBackendTexture->makeImage(alphaType, dataspace, releaseImageProc, this);
+     if (!image) {
+-        // [mocha 2026-11-29] The caller skips layers whose SkImage cannot be
+-        // created (blob EXTERNAL_OES textures). The ref below is normally
+-        // counteracted by releaseImageProc when Skia discards the image; with
+-        // no image there is no releaseProc, so the usage count would grow
+-        // forever and the deferred cleanup would later delete into freed
+-        // memory (SIGBUS in CleanupManager::cleanup). Only ref on success.
++        // [mocha 2026-11-29/30] Failed textures (blob EXTERNAL_OES) are cached
++        // by SkiaRenderEngine and reused across frames, but without a ref the
++        // AutoBackendTexture dies as soon as one holder drops its LocalRef -
++        // other shared_ptr copies then hit freed memory in colorType()
++        // (SEGV in drawLayersInternal). Ref unconditionally here: with no
++        // SkImage there is no releaseProc, so the texture lives forever
++        // (bounded leak, one per distinct failed buffer).
++        ref();
+         return image;
+     }
+     // The following ref will be counteracted by releaseProc, when SkImage is discarded.
+-- 
+2.53.0
+
