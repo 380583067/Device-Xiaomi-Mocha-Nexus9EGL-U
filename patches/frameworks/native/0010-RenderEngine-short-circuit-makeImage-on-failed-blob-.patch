@@ -1,0 +1,64 @@
+From 047783c97e277d6311ab595532d2200c089c761c Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Mon, 30 Nov 2026 11:20:05 +0800
+Subject: [PATCH] RenderEngine: short-circuit makeImage on failed blob textures
+
+Every makeImage call ran mUpdateProc on the image context, but a
+failed texture's ctx was half-initialized by the blob's EGL and the
+Skia GL calls issued through it corrupt the process heap - SurfaceFlinger
+SIGSEGV inside StringPrintf/malloc (same heap the blob shares) and
+RenderEngine SIGBUS with ASCII values as fault addresses.
+
+Failed textures now return nullptr immediately; they are already
+cached by drawLayers so the cost is a hash lookup per skipped layer.
+
+Change-Id: Imakeimagetry20261130
+---
+ libs/renderengine/skia/SkiaRenderEngine.cpp          | 12 +++++-------
+ .../skia/compat/GaneshBackendTexture.cpp             |  7 +++++++
+ 2 files changed, 12 insertions(+), 7 deletions(-)
+
+diff --git a/libs/renderengine/skia/SkiaRenderEngine.cpp b/libs/renderengine/skia/SkiaRenderEngine.cpp
+index d507f6b..c973704 100644
+--- a/libs/renderengine/skia/SkiaRenderEngine.cpp
++++ b/libs/renderengine/skia/SkiaRenderEngine.cpp
+@@ -1057,13 +1057,11 @@ void SkiaRenderEngine::drawLayersInternal(
+             if (!image) {
+                 ALOGE("RenderEngine: skipping layer \"%s\", SkImage creation failed",
+                       layer.name.c_str());
+-                {
+-                    std::lock_guard<std::mutex> lock(mRenderingMutex);
+-                    if (mTextureCache.find(item.buffer->getBuffer()->getId()) ==
+-                        mTextureCache.end()) {
+-                        mTextureCache.insert(
+-                                {item.buffer->getBuffer()->getId(), imageTextureRef});
+-                    }
++                // mRenderingMutex is already held by drawLayers; insert the
++                // failed texture into the cache so its LocalRef never dies.
++                if (mTextureCache.find(item.buffer->getBuffer()->getId()) ==
++                    mTextureCache.end()) {
++                    mTextureCache.insert({item.buffer->getBuffer()->getId(), imageTextureRef});
+                 }
+                 continue;
+             }
+diff --git a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
+index 17e95c5..2194d01 100644
+--- a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
++++ b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
+@@ -98,6 +98,13 @@ GaneshBackendTexture::~GaneshBackendTexture() {
+ sk_sp<SkImage> GaneshBackendTexture::makeImage(SkAlphaType alphaType, ui::Dataspace dataspace,
+                                                TextureReleaseProc releaseImageProc,
+                                                ReleaseContext releaseContext) {
++    // [mocha 2026-11-30] A failed texture's image ctx is half-initialized by
++    // the blob's EGL; running mUpdateProc on it executes Skia GL calls through
++    // a garbage context and corrupts the process heap (SF SIGSEGV inside
++    // jemalloc, RenderEngine SIGBUS with ASCII pointer values). Short-circuit.
++    if (mImageFailed) {
++        return nullptr;
++    }
+     if (mBackendTexture.isValid()) {
+         mUpdateProc(mImageCtx, mGrContext.get());
+     }
+-- 
+2.53.0
+
