@@ -1,4 +1,4 @@
-From 1b5b0c18d73471a45fe446b016e975486b210cbe Mon Sep 17 00:00:00 2001
+From 5fa0efb08e1f83967727e6bc960fede35fd886b8 Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
 Date: Mon, 30 Nov 2026 13:33:06 +0800
 Subject: [PATCH] adbd: fall back to blocking USB I/O when functionfs has no
@@ -15,11 +15,11 @@ support it.
 
 Change-Id: Ib0729827de3229a57f82b1afb14a9052cd538be7
 ---
- daemon/usb.cpp | 110 +++++++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 110 insertions(+)
+ daemon/usb.cpp | 122 +++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 122 insertions(+)
 
 diff --git a/daemon/usb.cpp b/daemon/usb.cpp
-index bd881c7..960d398 100644
+index bd881c7..06264fc 100644
 --- a/daemon/usb.cpp
 +++ b/daemon/usb.cpp
 @@ -32,12 +32,15 @@
@@ -94,7 +94,7 @@ index bd881c7..960d398 100644
              HandleError(StringPrintf("failed to submit read: %s", strerror(errno)));
              return false;
          }
-@@ -595,6 +628,82 @@ struct UsbFfsConnection : public Connection {
+@@ -595,6 +628,93 @@ struct UsbFfsConnection : public Connection {
          return true;
      }
  
@@ -133,9 +133,20 @@ index bd881c7..960d398 100644
 +                if (errno == EINTR) {
 +                    continue;
 +                }
-+                HandleError(StringPrintf("sync read failed: %s", strerror(errno)));
-+                return;
++                // [mocha] A wedged functionfs/gadget (host reset, ClearFeature,
++                // ESHUTDOWN) must not leave adbd spinning with a dead endpoint:
++                // the host then sees the device as permanently "offline". Give
++                // the endpoint a few chances, then exit so init restarts adbd and
++                // the gadget is torn down and re-enumerated cleanly.
++                if (++sync_errors_ > 5) {
++                    LOG(ERROR) << "sync read keeps failing (" << strerror(errno)
++                               << "), restarting adbd to recover the USB gadget";
++                    _exit(1);
++                }
++                std::this_thread::sleep_for(200ms);
++                continue;
 +            }
++            sync_errors_ = 0;
 +            if (bytes == 0) {
 +                continue;
 +            }
@@ -177,11 +188,12 @@ index bd881c7..960d398 100644
      void HandleWrite(TransferId id) {
          std::lock_guard<std::mutex> lock(write_mutex_);
          auto it =
-@@ -691,6 +800,7 @@ struct UsbFfsConnection : public Connection {
+@@ -691,6 +811,8 @@ struct UsbFfsConnection : public Connection {
      std::thread worker_thread_;
  
      std::atomic<bool> stopped_;
 +    std::atomic<bool> sync_mode_{false};
++    int sync_errors_ = 0;
      std::promise<void> destruction_notifier_;
      std::once_flag error_flag_;
  
