@@ -1,0 +1,190 @@
+From 1b5b0c18d73471a45fe446b016e975486b210cbe Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Mon, 30 Nov 2026 13:33:06 +0800
+Subject: [PATCH] adbd: fall back to blocking USB I/O when functionfs has no
+ AIO
+
+The 3.10 kernel's f_fs implements neither aio_read nor aio_write, so every
+io_submit() on the endpoint file fails with EINVAL. adbd treated that as a
+transport error, tore the interface down and never answered the host, which
+left the device permanently 'offline' even though userspace was alive.
+
+Detect EINVAL from the first submit and switch the read/write paths to plain
+blocking I/O driven by poll(). The AIO path is untouched for kernels that
+support it.
+
+Change-Id: Ib0729827de3229a57f82b1afb14a9052cd538be7
+---
+ daemon/usb.cpp | 110 +++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 110 insertions(+)
+
+diff --git a/daemon/usb.cpp b/daemon/usb.cpp
+index bd881c7..960d398 100644
+--- a/daemon/usb.cpp
++++ b/daemon/usb.cpp
+@@ -32,12 +32,15 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <atomic>
+ #include <future>
+ #include <memory>
+ #include <mutex>
+ #include <optional>
+ #include <vector>
+ 
++#include <poll.h>
++
+ #include <asyncio/AsyncIO.h>
+ 
+ #include <android-base/logging.h>
+@@ -185,6 +188,20 @@ struct UsbFfsConnection : public Connection {
+         memcpy(header->data(), &packet->msg, sizeof(packet->msg));
+ 
+         std::lock_guard<std::mutex> lock(write_mutex_);
++
++        // [mocha] 3.10 kernels have no functionfs AIO: write straight through.
++        if (sync_mode_) {
++            if (!SyncWrite(header->data(), header->size())) {
++                return false;
++            }
++            if (!packet->payload.empty()) {
++                if (!SyncWrite(packet->payload.data(), packet->payload.size())) {
++                    return false;
++                }
++            }
++            return true;
++        }
++
+         write_requests_.push_back(
+                 CreateWriteBlock(std::move(header), 0, sizeof(packet->msg), next_write_id_++));
+         if (!packet->payload.empty()) {
+@@ -411,11 +428,19 @@ struct UsbFfsConnection : public Connection {
+             for (size_t i = 0; i < kUsbReadQueueDepth; ++i) {
+                 read_requests_[i] = CreateReadBlock(next_read_id_++);
+                 if (!SubmitRead(&read_requests_[i])) {
++                    if (sync_mode_) {
++                        RunSyncLoop();
++                    }
+                     return;
+                 }
+             }
+ 
+             while (!stopped_) {
++                if (sync_mode_) {
++                    RunSyncLoop();
++                    return;
++                }
++
+                 uint64_t dummy;
+                 ssize_t rc = adb_read(worker_event_fd_.get(), &dummy, sizeof(dummy));
+                 if (rc == -1) {
+@@ -588,6 +613,14 @@ struct UsbFfsConnection : public Connection {
+         block->pending = true;
+         struct iocb* iocb = &block->control;
+         if (io_submit(aio_context_.get(), 1, &iocb) != 1) {
++            // [mocha] 3.10's functionfs implements no aio_read, so io_submit() fails
++            // with EINVAL and adbd would otherwise tear the interface down and stay
++            // "offline" forever. Switch to blocking I/O instead.
++            if (errno == EINVAL) {
++                LOG(INFO) << "UsbFfs: functionfs without AIO (EINVAL), using blocking I/O";
++                sync_mode_ = true;
++                return false;
++            }
+             HandleError(StringPrintf("failed to submit read: %s", strerror(errno)));
+             return false;
+         }
+@@ -595,6 +628,82 @@ struct UsbFfsConnection : public Connection {
+         return true;
+     }
+ 
++    // [mocha] Blocking read/dispatch loop used when the kernel has no functionfs AIO.
++    void RunSyncLoop() {
++        while (!stopped_) {
++            struct pollfd fds[2] = {
++                    {.fd = read_fd_.get(), .events = POLLIN, .revents = 0},
++                    {.fd = worker_event_fd_.get(), .events = POLLIN, .revents = 0},
++            };
++
++            int rc = adb_poll(fds, 2, 1000);
++            if (rc < 0) {
++                if (errno == EINTR) {
++                    continue;
++                }
++                HandleError(StringPrintf("sync poll failed: %s", strerror(errno)));
++                return;
++            }
++
++            if (fds[1].revents != 0) {
++                uint64_t value;
++                if (adb_read(worker_event_fd_.get(), &value, sizeof(value)) < 0 && errno != EINTR) {
++                    LOG(ERROR) << "sync: failed to drain worker eventfd: " << strerror(errno);
++                }
++                continue;
++            }
++
++            if ((fds[0].revents & (POLLIN | POLLHUP | POLLERR)) == 0) {
++                continue;
++            }
++
++            Block block(kUsbReadSize);
++            ssize_t bytes = adb_read(read_fd_.get(), block.data(), block.size());
++            if (bytes < 0) {
++                if (errno == EINTR) {
++                    continue;
++                }
++                HandleError(StringPrintf("sync read failed: %s", strerror(errno)));
++                return;
++            }
++            if (bytes == 0) {
++                continue;
++            }
++
++            block.resize(static_cast<size_t>(bytes));
++            if (packet_reader_.add_bytes(std::move(block)) != APacketReader::OK) {
++                HandleError("Error while reading USB block");
++                return;
++            }
++
++            auto packets = packet_reader_.get_packets();
++            for (auto& p : packets) {
++                if (p->msg.command == A_CNXN) {
++                    CancelWrites();
++                }
++                transport_->HandleRead(std::move(p));
++            }
++        }
++    }
++
++    // [mocha] Blocking write used in sync mode. The caller holds write_mutex_.
++    bool SyncWrite(const char* data, size_t len) {
++        while (len > 0) {
++            size_t chunk = std::min(len, kUsbWriteSize);
++            ssize_t rc = adb_write(write_fd_.get(), data, chunk);
++            if (rc < 0) {
++                if (errno == EINTR) {
++                    continue;
++                }
++                HandleError(StringPrintf("sync write failed: %s", strerror(errno)));
++                return false;
++            }
++            data += rc;
++            len -= static_cast<size_t>(rc);
++        }
++        return true;
++    }
++
+     void HandleWrite(TransferId id) {
+         std::lock_guard<std::mutex> lock(write_mutex_);
+         auto it =
+@@ -691,6 +800,7 @@ struct UsbFfsConnection : public Connection {
+     std::thread worker_thread_;
+ 
+     std::atomic<bool> stopped_;
++    std::atomic<bool> sync_mode_{false};
+     std::promise<void> destruction_notifier_;
+     std::once_flag error_flag_;
+ 
+-- 
+2.53.0
+

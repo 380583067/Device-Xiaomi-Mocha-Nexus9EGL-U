@@ -42,3 +42,7 @@ display  frameworks/native
 # SurfaceFlinger backpressure / gpuservice tuning from the galaxys7 set
 # (responsiveness on a weak GPU, and one fewer binder service to feed).
 display  frameworks/native
+
+# adbd on a 3.10 kernel: functionfs has no AIO, so adbd must fall back to
+# blocking endpoint I/O or the host never gets past "offline".
+usb      packages/modules/adb
