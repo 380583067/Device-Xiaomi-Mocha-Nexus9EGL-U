@@ -1,0 +1,161 @@
+From d9f2bcc9abe40d7fb0203baa0c6bc8e655cd3a92 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Mon, 30 Nov 2026 08:22:50 +0800
+Subject: [PATCH] libui: move the GraphicBuffer tail to a process-wide side map
+
+Follow-up to the 128-byte shrink: the tail pointer sat inside the
+object, but GraphicBuffer::from()/fromAHardwareBuffer() reinterpret
+*external* memory as a GraphicBuffer (pseudo-objects whose bytes at
+the tail offset are whatever the caller had there). Any tail()
+accessor on a pseudo-object (e.g. getId() as the texture cache key)
+then read a garbage pointer, and the lazily allocated tail was written
+into foreign memory - SIGBUS 0x5 in CleanupManager::cleanup and
+ SurfaceFlinger heap corruption persisted.
+
+Track tails in an unordered_map keyed by 'this' (mutex-guarded). Real
+GraphicBuffers clean their entry up in the destructor; pseudo-objects
+leak their entries, matching the pre-existing garbage-id behavior for
+such objects. sizeof(GraphicBuffer) drops to 124 bytes.
+
+Change-Id: Igbtailmap20261130
+---
+ libs/ui/GraphicBuffer.cpp          | 55 ++++++++++++++++++++++++------
+ libs/ui/include/ui/GraphicBuffer.h | 18 +++-------
+ 2 files changed, 49 insertions(+), 24 deletions(-)
+
+diff --git a/libs/ui/GraphicBuffer.cpp b/libs/ui/GraphicBuffer.cpp
+index ea1176e..76d5d90 100644
+--- a/libs/ui/GraphicBuffer.cpp
++++ b/libs/ui/GraphicBuffer.cpp
+@@ -19,6 +19,9 @@
+ 
+ #include <ui/GraphicBuffer.h>
+ 
++#include <mutex>
++#include <unordered_map>
++
+ #include <cutils/atomic.h>
+ 
+ #include <grallocusage/GrallocUsageConversion.h>
+@@ -95,8 +98,12 @@ AHardwareBuffer const* GraphicBuffer::toAHardwareBuffer() const {
+ /*
+  * [mocha 2026-11-29] Heap-allocated tail for the four members that used to sit
+  * at offsets 128..156 and blew past the 2015 blob's 128-byte allocation (see
+- * the header comment on mTail). Lazily created; the tail pointer is the last
+- * member and starts as nullptr.
++ * the header comment on the tail in GraphicBuffer.h).
++ *
++ * The tail is kept in a process-wide side map instead of a pointer inside the
++ * object: GraphicBuffer::from()/fromAHardwareBuffer() reinterpret *external*
++ * memory as a GraphicBuffer, so an in-object lazy pointer would be read as
++ * garbage on such pseudo-objects (SIGBUS 0x5 / heap corruption).
+  */
+ struct GraphicBuffer::GraphicBufferTail {
+     GraphicBufferTail() : id(getUniqueId()), bufferId(-1), generationNumber(0) {}
+@@ -106,11 +113,33 @@ struct GraphicBuffer::GraphicBufferTail {
+     std::vector<std::pair<GraphicBufferDeathCallback, void*>> deathCallbacks;
+ };
+ 
++namespace {
++std::mutex gGraphicBufferTailMutex;
++std::unordered_map<const GraphicBuffer*, GraphicBuffer::GraphicBufferTail*>
++        gGraphicBufferTails;
++}  // namespace
++
+ GraphicBuffer::GraphicBufferTail& GraphicBuffer::tail() const {
+-    if (mTail == nullptr) {
+-        mTail = new GraphicBufferTail();
++    std::lock_guard<std::mutex> lock(gGraphicBufferTailMutex);
++    const auto it = gGraphicBufferTails.find(this);
++    if (it != gGraphicBufferTails.end()) {
++        return *it->second;
++    }
++    auto* t = new GraphicBufferTail();
++    gGraphicBufferTails[this] = t;
++    return *t;
++}
++
++// Remove and destroy the tail of a *real* GraphicBuffer (called from the
++// destructor). Pseudo-objects from from()/fromAHardwareBuffer() never call
++// this.
++void GraphicBuffer::releaseTail() const {
++    std::lock_guard<std::mutex> lock(gGraphicBufferTailMutex);
++    const auto it = gGraphicBufferTails.find(this);
++    if (it != gGraphicBufferTails.end()) {
++        delete it->second;
++        gGraphicBufferTails.erase(it);
+     }
+-    return *mTail;
+ }
+ 
+ // [mocha 2026-11-29] moved out of the header: they read the heap-allocated
+@@ -129,7 +158,7 @@ void GraphicBuffer::setGenerationNumber(uint32_t generation) {
+ 
+ GraphicBuffer::GraphicBuffer()
+     : BASE(), mOwner(ownData), mBufferMapper(GraphicBufferMapper::get()),
+-      mInitCheck(NO_ERROR), mTail(nullptr)
++      mInitCheck(NO_ERROR)
+ {
+     width  =
+     height =
+@@ -199,12 +228,16 @@ GraphicBuffer::~GraphicBuffer()
+     if (handle) {
+         free_handle();
+     }
+-    if (mTail != nullptr) {
+-        for (auto& [callback, context] : mTail->deathCallbacks) {
+-            callback(context, mTail->id);
++    {
++        std::lock_guard<std::mutex> lock(gGraphicBufferTailMutex);
++        const auto it = gGraphicBufferTails.find(this);
++        if (it != gGraphicBufferTails.end()) {
++            for (auto& [callback, context] : it->second->deathCallbacks) {
++                callback(context, it->second->id);
++            }
++            delete it->second;
++            gGraphicBufferTails.erase(it);
+         }
+-        delete mTail;
+-        mTail = nullptr;
+     }
+ }
+ 
+diff --git a/libs/ui/include/ui/GraphicBuffer.h b/libs/ui/include/ui/GraphicBuffer.h
+index b4abc09..ee13bf1 100644
+--- a/libs/ui/include/ui/GraphicBuffer.h
++++ b/libs/ui/include/ui/GraphicBuffer.h
+@@ -263,6 +263,11 @@ private:
+ 
+     void free_handle();
+ 
++    // [mocha 2026-11-29] lazily allocated tail block; see GraphicBuffer.cpp.
++    struct GraphicBufferTail;
++    GraphicBufferTail& tail() const;
++    void releaseTail() const;
++
+     GraphicBufferMapper& mBufferMapper;
+     ssize_t mInitCheck;
+ 
+@@ -270,19 +275,6 @@ private:
+     uint32_t mTransportNumFds;
+     uint32_t mTransportNumInts;
+ 
+-    // [mocha 2026-11-29] The 2015 NVIDIA blob allocates GraphicBuffer objects
+-    // with `operator new(128)` (2015 ABI size) and calls the 7-argument
+-    // constructor on them. The four members below used to extend the object to
+-    // 160 bytes and the constructor wrote 32 bytes past the allocation on every
+-    // buffer, corrupting the SurfaceFlinger heap (SIGSEGV inside jemalloc).
+-    // They now live in a heap-allocated tail block; the tail pointer occupies
+-    // exactly the four padding bytes at offset 124, so sizeof(GraphicBuffer) is
+-    // 128 again and the blob's allocation fits.
+-    //
+-    // Removing mId outright may break GSI assumptions about the flattened size;
+-    // the flatten() wire format is unchanged (see GraphicBuffer.cpp).
+-    struct GraphicBufferTail;
+-    mutable GraphicBufferTail* mTail;
+ };
+ 
+ } // namespace android
+-- 
+2.53.0
+
