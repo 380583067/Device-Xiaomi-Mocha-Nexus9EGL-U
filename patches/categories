@@ -35,6 +35,11 @@ build    build/make
 # Camera vendor parameter passthrough (mocha camera HAL custom keys).
 camera   frameworks/av
 
+# FM radio: Android 15's audio policy refuses the 44.1 kHz stereo PCM16 record
+# configuration, so getMinBufferSize() returns -2 and FmService crashed in the
+# AudioRecord constructor. The patch falls back to a sane buffer size.
+fm       packages/apps/FMRadio
+
 # SurfaceFlinger / RenderEngine on the Tegra K1: gpuservice and HWC
 # backpressure tuning from the galaxys7 set, the GraphicBuffer layout that the
 # 2015 gralloc blob needs, the RenderEngine lifetime fixes, and the two pieces
