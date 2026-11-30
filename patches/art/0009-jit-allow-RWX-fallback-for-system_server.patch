@@ -1,0 +1,52 @@
+From c02ec8b2b354b68f5eb0fbb80cd3f22094498620 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Mon, 30 Nov 2026 10:42:44 +0800
+Subject: [PATCH] jit: allow RWX fallback for system_server
+
+The 3.10 kernel has no memfd_create and ART's wrapper refuses to even
+try below 3.17, so dual-view JIT initialization always fails. The
+zygote survives through its ashmem fallback, but system_server was
+hard-coded to rwx_memory_allowed=false, making the single-mapping
+fallback impossible and killing it with LOG(FATAL) immediately after
+the zygote fork - the dominant bootloop driver once SurfaceFlinger
+stopped crashing.
+
+Allow the RWX fallback everywhere during bring-up; SELinux is already
+permissive. Proper fix is a kernel memfd_create backport.
+
+Change-Id: Ijitrwx20261130
+---
+ runtime/jit/jit_code_cache.cc | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/runtime/jit/jit_code_cache.cc b/runtime/jit/jit_code_cache.cc
+index a8a03d4..c3e76a7 100644
+--- a/runtime/jit/jit_code_cache.cc
++++ b/runtime/jit/jit_code_cache.cc
+@@ -1928,10 +1928,21 @@ void JitCodeCache::PostForkChildAction(bool is_system_server, bool is_zygote) {
+   std::string error_msg;
+   if (!private_region_.Initialize(initial_capacity,
+                                   max_capacity,
+-                                  /* rwx_memory_allowed= */ !is_system_server,
+-                                  is_zygote,
++                                  // [mocha 2026-11-30] The 3.10 kernel has no
++                                  // memfd_create, so dual-view JIT cannot be
++                                  // initialized and the only fallback is the
++                                  // single RWX mapping. Locking system_server
++                                  // out of RWX made it LOG(FATAL) right after
++                                  // the zygote fork - the main bootloop driver
++                                  // of the last several builds. Allow RWX
++                                  // everywhere during bring-up (SELinux is
++                                  // permissive anyway); revisit once the
++                                  // kernel gains memfd_create.
++                                  /* rwx_memory_allowed= */ true,
++                                  /* is_zygote= */ is_zygote,
+                                   &error_msg)) {
+     LOG(FATAL) << "Could not create private region after zygote fork: " << error_msg;
++  (void)is_system_server;
+   }
+   if (private_region_.HasCodeMapping()) {
+     const MemMap* exec_pages = private_region_.GetExecPages();
+-- 
+2.53.0
+
