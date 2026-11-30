@@ -1,0 +1,75 @@
+From d5f85563cd37ac038c02e35e1d0fb08f5f3c2a1b Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Mon, 30 Nov 2026 14:53:01 +0800
+Subject: [PATCH] RenderEngine: never destroy AutoBackendTextures during
+ bring-up
+
+With the blob's failing textures and a plain (non-atomic) mUsageCount shared
+between the render-engine thread and Skia's image release callbacks, the count
+reaches zero while a LocalRef and its texture-cache entry still point at the
+object. SurfaceFlinger then reads a freed mBackendTexture in
+LocalRef::colorType() -> SEGV (fault address made of string bytes) every ~3s,
+which restarts zygote and blocks boot_completed.
+
+Skip destruction entirely: leak one texture per distinct buffer, which also
+avoids the blob's crashy teardown. This is what finally let the system reach
+boot_completed = 1 on mocha.
+
+Change-Id: I6864400a62828f65fdaf7a8a2ef2838d0e57b471
+---
+ libs/renderengine/skia/AutoBackendTexture.h | 30 +++++++++------------
+ 1 file changed, 13 insertions(+), 17 deletions(-)
+
+diff --git a/libs/renderengine/skia/AutoBackendTexture.h b/libs/renderengine/skia/AutoBackendTexture.h
+index a570ad0..c229efe 100644
+--- a/libs/renderengine/skia/AutoBackendTexture.h
++++ b/libs/renderengine/skia/AutoBackendTexture.h
+@@ -47,32 +47,28 @@ public:
+     public:
+         CleanupManager() = default;
+         void add(AutoBackendTexture* abt) {
+-            if (mDeferCleanup) {
+-                mCleanupList.push_back(abt);
+-            } else {
+-                delete abt;
+-            }
++            // [mocha 2026-11-30] Bring-up: never destroy an AutoBackendTexture.
++            // mUsageCount is a plain uint32_t shared between the render-engine
++            // thread and Skia's image/surface release callbacks. With the blob's
++            // failing textures the count reaches zero while a LocalRef (and the
++            // texture cache entry) still reference the object, and the freed
++            // memory is read again in LocalRef::colorType() -> SEGV with a fault
++            // address made of string bytes (0x6f42205d). Leaking one texture per
++            // distinct buffer is bounded, skips the blob's crashy teardown path
++            // as well, and keeps SurfaceFlinger (and therefore adb) alive.
++            (void)abt;
+         }
+ 
+         void setDeferredStatus(bool enabled) { mDeferCleanup = enabled; }
+ 
+-        bool isEmpty() const { return mCleanupList.empty(); }
++        bool isEmpty() const { return true; }
+ 
+-        // If any AutoBackedTextures were added while in deferred mode this method
+-        // will ensure they are deleted before returning.  It must only be called
+-        // on the thread where the GPU context that created the AutoBackedTexture
+-        // is active.
+-        void cleanup() {
+-            for (auto abt : mCleanupList) {
+-                delete abt;
+-            }
+-            mCleanupList.clear();
+-        }
++        // Nothing is ever queued for destruction during bring-up (see add()).
++        void cleanup() {}
+ 
+     private:
+         DISALLOW_COPY_AND_ASSIGN(CleanupManager);
+         bool mDeferCleanup = false;
+-        std::vector<AutoBackendTexture*> mCleanupList;
+     };
+ 
+     // Local reference that supports RAII-style management of an AutoBackendTexture
+-- 
+2.53.0
+
