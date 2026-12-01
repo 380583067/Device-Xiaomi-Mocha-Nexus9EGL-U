@@ -111,28 +111,29 @@ static int v4l2_rx_start_func (void **data, int low_freq, int high_freq, int def
 
   memset(session, 0, sizeof(fm_v4l2_data));
   *data =  session;
+  session->fd = -1;
 
   session->fd = open_dev(dev);
   if (session->fd < 0){
       ALOGE("error on open dev\n");
-      return -1;
+      goto err_start;
   }
 
   if (get_tun_radio_cap(session->fd) !=1) {
       ALOGE("error on check tunner radio capability");
-      return -1;
+      goto err_start;
   }
 
   session->vt.index=0;
   if ( get_v4l2_tuner(session->fd,  &session->vt) <0 ){
       ALOGE("error on get V4L tuner\n");
-      return -1;
+      goto err_start;
   }
 
   session->fact = get_fact(session->fd, &session->vt);
   if ( session->fact < 0) {
       ALOGE("error on get fact\n");
-      return -1;
+      goto err_start;
   }
 
   session->freq = get_proprietary_freq(default_freq, session->fact);
@@ -140,23 +141,40 @@ static int v4l2_rx_start_func (void **data, int low_freq, int high_freq, int def
   session->high_freq =  get_proprietary_freq(high_freq,  session->fact);
   session->grid = get_proprietary_freq(grid,  session->fact);
   session->threshold = DEFAULT_THRESHOLD;
-  
+
   if (set_freq(session->fd, session->freq) < 0 ){
       ALOGE("error on set freq\n");
-      return -1;
+      goto err_start;
   }
 
   if (set_volume(session->fd, DEFAULT_VOLUME)<0){
       ALOGE("error on set volume\n");
-      return -1;
+      goto err_start;
   }
 
   if (set_mute(session->fd, MUTE_OFF) <0){
       ALOGE("error on mute\n");
-      return -1;
+      goto err_start;
   }
 
   return 0;
+
+/* [mocha FM fd-leak fix 2026-12-01] Every failure after a successful open_dev()
+ * used to `return -1` without close()+free(). The leaked fd stayed owned by the
+ * (possibly already dead) FmService process, so the kernel V4L2 driver's
+ * v4l2_device_available counter never got released: the next powerUp() failed
+ * with "FM device is already opened" and only a reboot healed it. Reproduced
+ * when BT was toggled (set_freq/ioctl fails after open). Close the fd and drop
+ * the session on all failure paths and clear *data so the JNI never sees a
+ * stale session pointer. Same pattern as the driver-side rollback ladder. */
+err_start:
+  if (session->fd >= 0) {
+      close(session->fd);
+      session->fd = -1;
+  }
+  free(session);
+  *data = NULL;
+  return -1;
 }
 
 int v4l2_reset(void** session_data)
@@ -166,17 +184,25 @@ int v4l2_reset(void** session_data)
 
   ALOGI("%s:\n", __FUNCTION__);
   session = get_session_data(session_data);
+  if (session == NULL)
+    return 0;
 
   ret = set_mute(session->fd, MUTE_ON);
+  /* [mocha FM fd-leak fix] Mute is best-effort: never let its failure skip the
+   * close/free below, otherwise the V4L2 slot stays claimed until reboot. */
   if (ret < 0)
-    return -1;
+    ALOGE("v4l2_reset: set_mute failed (%d), closing anyway", ret);
 
+  /* close() may fail with EINTR after the fd was already released by the kernel;
+   * treat the session as gone either way so we never double-close or leave a
+   * stale pointer for the JNI layer. */
   ret = close(session->fd);
   if (ret < 0)
-    return -1;
+    ALOGE("v4l2_reset: close failed (%d), dropping session anyway", ret);
 
   free(session);
-  return 0;
+  *session_data = NULL;
+  return ret < 0 ? -1 : 0;
 }
 
 int v4l2_pause(void** session_data){
