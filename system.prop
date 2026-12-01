@@ -90,6 +90,11 @@ persist.sf.force_gpu_composition=true
 # patches/external/skia/0001); the Tegra EGL blob binds the same EGLImage to 2D
 # without complaint. Without it a clean flash of this ROM boots to a black screen.
 debug.re.legacy_egl=1
+# [2026-12-01] Release RenderEngine textures when unused >15s (AutoBackendTexture
+# CleanupManager + GaneshBackendTexture dtor). Bring-up ran with "never destroy",
+# which leaked every imported buffer's nvmap pages - >1GB of graphics buffers on
+# an idle 2GB device. Delete paths are now safe on the legacy TEXTURE_2D EGL path.
+debug.re.texture_release=1
 persist.tegra.decompression=disabled
 persist.vendor.tegra.composite.policy=composite-yuv
 persist.sys.ui.hw=true
