@@ -33,6 +33,9 @@ build    frameworks/base
 build    build/make
 
 # Camera vendor parameter passthrough (mocha camera HAL custom keys).
+# Codec2 comes first: it lives under frameworks/av too, but it is a decoder
+# fix, not a camera one, and belongs in its own group.
+codec    frameworks/av/media/codec2
 camera   frameworks/av
 
 # FM radio: Android 15's audio policy refuses the 44.1 kHz stereo PCM16 record
