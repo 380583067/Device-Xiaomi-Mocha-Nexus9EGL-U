@@ -1,4 +1,4 @@
-From 5e3daf2530711469a6a76b543445210fb9f982b7 Mon Sep 17 00:00:00 2001
+From 3de6fedc733eb4ee5f2c37f8335098b132fa7ea9 Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
 Date: Tue, 1 Dec 2026 06:18:10 +0800
 Subject: [PATCH] lmkd: parse zoneinfo without the per-node stats section
@@ -11,17 +11,19 @@ leaving the whole struct empty. get_free_memory() then bailed out with "Failed
 to get free memory!" on every memory-pressure event, so lmkd never killed
 anything and the device froze once memory filled up.
 
-Peek at the line after the node header instead: consume and parse the node stats
-only when the marker is actually there, otherwise rewind and let the zone parser
-read the zone's first line.
+Check the marker WITHOUT consuming a line: after the header, save_ptr already
+points at the start of the next line, so a plain strncmp() decides. Consuming
+and rewinding is not an option - strtok_r overwrites the delimiter it consumed
+with '\0', so the zone's first line would lose its '\n' and the zone parser
+would hit EOF right after it.
 
-Change-Id: Ib769d69e6ccec8b4fc1e35f9291c7059111892a2
+Change-Id: Ic321b2b31e51ba4f9f4a67b17ce0a413166b6bae
 ---
- lmkd.cpp | 33 +++++++++++++++++++++------------
- 1 file changed, 21 insertions(+), 12 deletions(-)
+ lmkd.cpp | 34 ++++++++++++++++++++++------------
+ 1 file changed, 22 insertions(+), 12 deletions(-)
 
 diff --git a/lmkd.cpp b/lmkd.cpp
-index 54129c7..8dcc84a 100644
+index 54129c7..96ce468 100644
 --- a/lmkd.cpp
 +++ b/lmkd.cpp
 @@ -1863,15 +1863,6 @@ static int zoneinfo_parse(struct zoneinfo *zi) {
@@ -40,7 +42,7 @@ index 54129c7..8dcc84a 100644
                  /* new node is found */
                  if (node) {
                      node->zone_count = zone_idx + 1;
-@@ -1885,9 +1876,27 @@ static int zoneinfo_parse(struct zoneinfo *zi) {
+@@ -1885,9 +1876,28 @@ static int zoneinfo_parse(struct zoneinfo *zi) {
                  node = &zi->nodes[node_idx];
                  node->id = node_id;
                  zone_idx = 0;
@@ -54,20 +56,21 @@ index 54129c7..8dcc84a 100644
 +                 * directly by the zone's own lines, so requiring the marker here
 +                 * made zoneinfo_parse() skip every node/zone, fail with a parse
 +                 * error and leave lmkd unable to read free memory - it then skipped
-+                 * every low-memory kill. Peek at the next line: consume and parse
-+                 * the node stats only when the marker is present, otherwise rewind
-+                 * so the zone parser sees the zone's first line.
++                 * every low-memory kill.
++                 *
++                 * Check the marker WITHOUT consuming the line: save_ptr points at
++                 * the start of the next line, and strtok_r destroys the delimiter
++                 * it replaces - a peek/rewind here leaves the zone's first line
++                 * without its '\n', so the zone parser hits EOF after one line.
++                 * strncmp() on *save_ptr is non-destructive.
 +                 */
-+                char *saved_ptr = save_ptr;
-+                char *peek = strtok_r(NULL, "\n", &save_ptr);
-+                if (peek && strncmp(peek, NODE_STATS_MARKER,
-+                                    strlen(NODE_STATS_MARKER)) == 0) {
++                if (save_ptr && strncmp(save_ptr, NODE_STATS_MARKER,
++                                        strlen(NODE_STATS_MARKER)) == 0) {
++                    strtok_r(NULL, "\n", &save_ptr); /* consume the marker line */
 +                    if (!zoneinfo_parse_node(&save_ptr, node)) {
 +                        ALOGE("%s parse error", file_data.filename);
 +                        return -1;
 +                    }
-+                } else {
-+                    save_ptr = saved_ptr;
                  }
              } else {
                  /* new zone is found */
