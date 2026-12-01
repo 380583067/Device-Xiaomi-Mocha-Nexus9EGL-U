@@ -1,0 +1,25 @@
+From d6fa39b56062f2ec00edd292b33d36df48c9df60 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Tue, 1 Dec 2026 16:56:43 +0800
+Subject: [PATCH 2/2] libavc: decoder -O1 discriminator (temp)
+
+Change-Id: I9bcfe04519ccdbccf2c220920156cc0b5d09c9b4
+---
+ Android.bp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/Android.bp b/Android.bp
+index 60010da..91e39e0 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -188,6 +188,10 @@ cc_defaults {
+                 // look torn. Fall back to the plain-C implementations until the
+                 // asm bug is isolated.
+                 "-DDISABLE_NEON",
++                // [mocha 2026-12-01] Discriminator: identical corruption across
++                // OMX.google and C2 wrappers (byte-for-byte) points at the core
++                // library build itself. Test whether -O3 codegen is at fault.
++                "-O1",
+             ],
+         },
+ 
