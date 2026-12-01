@@ -1,0 +1,92 @@
+From 99c67d509776a737019ba175d50198d1a4ec6422 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Tue, 1 Dec 2026 21:23:23 +0800
+Subject: [PATCH] fm: never skip release cleanup when the audio path switch
+ fails
+
+Disabling Bluetooth hands the shared BCM4354 transport over to the BT
+stack (brcm-uim switches the chip between HCI and FM mode). While that
+handover is in flight every FM command times out with
+
+  (fmdrv): Timeout(5 sec),didn't get regcompletion signal from RX tasklet
+
+so the two fmc_send_cmd() calls that park the I2S lines on the PCM pins
+fail in fm_v4l2_fops_release(). The vendor code answered each failure
+with a bare `return ret`, which skipped the rest of the teardown:
+
+    fmc_turn_fm_off()
+    sysfs_remove_group()
+    fmc_release()
+    radio_disconnected = 0;
+    atomic_inc(&v4l2_device_available);
+
+Leaving those two state variables behind is permanent damage: the flag
+stays 1 and the open slot stays consumed, so every later
+open("/dev/radio0") is rejected at the top of fm_v4l2_fops_open() with
+
+  (v4l2fmdrv):fm_v4l2_fops_open  (fmdrv): FM device is already opened
+
+and only a reboot can heal it. On the device this is exactly the
+"FM does not work any more after switching Bluetooth off" bug: the app
+shows "error on open dev" and never recovers.
+
+A failed audio-path switch is not a reason to abandon cleanup. Log the
+failure, fall through to the best-effort teardown below and always
+restore the open/close state, matching what the open path already does.
+
+Verified on mocha (61A1B189): with BT on, FM plays; BT off, stop FM,
+start FM again -> three stop/start cycles in a row all reach
+v4l2_rx_start_func() with no "error on open" and no -EBUSY.
+
+Change-Id: I888781a18de643c2fabb04ce2a4684c0ed73897f
+---
+ .../broadcom/v4l2_fm_driver/fmdrv_v4l2.c      | 22 ++++++++++++++-----
+ 1 file changed, 16 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/bluetooth/broadcom/v4l2_fm_driver/fmdrv_v4l2.c b/drivers/bluetooth/broadcom/v4l2_fm_driver/fmdrv_v4l2.c
+index 4cdf104e..2df0c8ce 100644
+--- a/drivers/bluetooth/broadcom/v4l2_fm_driver/fmdrv_v4l2.c
++++ b/drivers/bluetooth/broadcom/v4l2_fm_driver/fmdrv_v4l2.c
+@@ -780,23 +780,33 @@ static int fm_v4l2_fops_release(struct file *file)
+         V4L2_FM_DRV_ERR("(fmdrv): Failed to set audio path to FM_AUDIO_NONE");
+         /*ret = 0;*/
+     }
++/* ==== release must never short-circuit its own cleanup (2026-12-01) ====
++ * Disabling Bluetooth hands the shared BCM4354 transport over to the BT stack
++ * (brcm-uim switches the chip between HCI and FM mode). While that handover is
++ * in flight every FM command times out with
++ *   "didn't get regcompletion signal from RX tasklet"
++ * and fmc_send_cmd() below fails. The original code did a bare `return ret`
++ * here, which skipped fmc_turn_fm_off(), fmc_release() and - most important -
++ * `radio_disconnected = 0` / `atomic_inc(&v4l2_device_available)`.
++ * The result was permanent: the flag stayed 1 and the slot counter stayed 0, so
++ * every later open("/dev/radio0") failed at the top with -EBUSY
++ * ("FM device is already opened") until a full reboot, i.e. exactly the
++ * "FM does not work after switching Bluetooth off" symptom.
++ * A failed audio-path switch is not a reason to abandon cleanup: fall through
++ * to the best-effort teardown below, which always restores the open/close state.
++ */
+ #if ROUTE_FM_I2S_MASTER_TO_PCM_PINS
+     V4L2_FM_DRV_DBG(V4L2_DBG_CLOSE, "Routing I2S audio over PCM pins in master mode");
+     ret = fmc_send_cmd(fmdev, 0, bt_master_on_pcm_pins, 5, VSC_HCI_CMD, &fmdev->maintask_completion, NULL, NULL);
+     if (ret < 0)
+-    {
+         V4L2_FM_DRV_ERR("(fmdrv): Error setting switch I2s path to PCM pins as a master");
+-        return ret;
+-    }
+ #endif
+ 
+ #if ROUTE_FM_I2S_SLAVE_TO_PCM_PINS
+     V4L2_FM_DRV_DBG(V4L2_DBG_CLOSE, "Routing I2S audio over PCM pins in slave mode");
+     ret = fmc_send_cmd(fmdev, 0, bt_slave_on_pcm_pins, 5, VSC_HCI_CMD, &fmdev->maintask_completion, NULL, NULL);
+-    if (ret < 0) {
++    if (ret < 0)
+         V4L2_FM_DRV_ERR("(fmdrv): Error setting switch I2s path to PCM pins as a slave");
+-        return ret;
+-    }
+ #endif
+ 
+     /* Now disable FM */
+-- 
+2.53.0
+

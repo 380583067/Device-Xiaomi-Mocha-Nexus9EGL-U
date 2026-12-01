@@ -1,0 +1,34 @@
+From 4bd9dc44a0044828c53dcd90487f34a13ff0a8ec Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Tue, 1 Dec 2026 20:47:51 +0800
+Subject: [PATCH] fm: notify the HAL when the speaker output is toggled
+
+setSpeakerPhoneOn() only called AudioSystem.setForceUse(FOR_PROPRIETARY), which the mocha tinyALSA HAL does not observe, so switching between speaker and headset had no effect on the actual analogue route. Also send fm_output=speaker|headset via AudioManager.setParameters() so audio_hw.c can move DAC1 to the right output mix.
+
+Change-Id: I387a354cc03beaa13e5848faf0f2c80669c8b017
+---
+ src/com/android/fmradio/FmService.java | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/src/com/android/fmradio/FmService.java b/src/com/android/fmradio/FmService.java
+index 5ae04f9..1f4d145 100644
+--- a/src/com/android/fmradio/FmService.java
++++ b/src/com/android/fmradio/FmService.java
+@@ -466,6 +466,14 @@ public class FmService extends Service implements FmRecorder.OnRecorderStateChan
+         mForcedUseForMedia = isSpeaker ? AudioSystem.FORCE_SPEAKER : AudioSystem.FORCE_NONE;
+         AudioSystem.setForceUse(FOR_PROPRIETARY, mForcedUseForMedia);
+         mIsSpeakerUsed = isSpeaker;
++        // [mocha FM speaker switch] AudioSystem.setForceUse(FOR_PROPRIETARY)
++        // only changes framework policy; this legacy tinyALSA HAL does not
++        // route FM by force_use and never sees the switch. Tell the HAL
++        // directly so it can move DAC1 between the MONO (speaker) and HPO
++        // (headphone) output mixes.
++        if (mAudioManager != null) {
++            mAudioManager.setParameters("fm_output=" + (isSpeaker ? "speaker" : "headset"));
++        }
+     }
+ 
+     /**
+-- 
+2.53.0
+
