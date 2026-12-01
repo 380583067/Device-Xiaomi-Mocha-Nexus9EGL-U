@@ -279,8 +279,20 @@
          cached app was killed as soon as free memory dropped below 180MB even
          though the device has a 1GB zram swap sitting unused. Capping the table
          at 128MB lets zram absorb anonymous pages first and keeps recents
-         alive. Absolute value is in KB and rescales the whole table. -->
-    <integer name="config_lowMemoryKillerMinFreeKbytesAbsolute">131072</integer>
+         alive. Absolute value is in KB and rescales the whole table.
+
+         [2026-12-01] Lowered 128MB -> 64MB. With the zoneinfo fix lmkd now
+         works again, and the live killinfo log showed the cost of the old
+         table: free memory on an idle-but-loaded system hovers right around
+         the deepest 51MB level, and lmkd killed the *foreground* app five
+         times in a row (uid 10108: pids 10810/11508/12117/12284/12347, all
+         oom_score_adj 0) plus the FM radio app the moment it was opened.
+         With 1.2GB of unused zram left, swapping anonymous pages is strictly
+         better than killing what the user is looking at. New table:
+         25/32/38/44/51/64 MB - cached dies below 64MB, foreground below 25MB
+         (i.e. practically never; the kernel OOM path is the real last resort
+         and zram still has over a gigabyte of headroom). -->
+    <integer name="config_lowMemoryKillerMinFreeKbytesAbsolute">65536</integer>
 
     <!-- [2026-11-23] Cap the number of cached processes.
          Measured (reports/short-video-stress-test-2026-11-23.md): while scrolling
