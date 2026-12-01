@@ -32,13 +32,21 @@ LOCAL_PATH := $(call my-dir)
 # (~22-37MB RSS) for a secure element this tablet does not have - pm list
 # features shows no android.hardware.nfc and there is no eSE on the T124 board.
 # [2026-12-01 memory tuning] removed so the RAM goes to actual apps instead.
+#
+# AudioFX (org.lineageos.audiofx): the DSP effects client holds a permanent
+# process (~64MB RSS, one of the largest non-framework residents) for headset
+# equalisation this tablet never exposes. The effect libraries themselves live
+# in vendor soundfx .so files and keep working; only the app UI goes away.
+# pm disable-user does not hold - AudioService re-binds it on the next audio
+# session, so it must leave the image. [2026-12-01 memory tuning]
 include $(CLEAR_VARS)
 LOCAL_MODULE := RemovePackages
 LOCAL_MODULE_CLASS := APPS
 LOCAL_MODULE_TAGS := optional
 LOCAL_OVERRIDES_PACKAGES := \
     TeleService \
-    SecureElement
+    SecureElement \
+    AudioFX
 LOCAL_UNINSTALLABLE_MODULE := true
 LOCAL_CERTIFICATE := PRESIGNED
 LOCAL_SRC_FILES := /dev/null
