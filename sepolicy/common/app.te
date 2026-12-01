@@ -72,3 +72,20 @@ allow appdomain proc_version:file r_file_perms;
 allow appdomain proc:file r_file_perms;
 allow appdomain sysfs_mocha_imu:dir r_dir_perms;
 allow appdomain sysfs_mocha_imu:file r_file_perms;
+
+# [enforcing fix 2026-12-01] mocha_app_cache_tmpfs overlays a tmpfs over the
+# cache directory of GL-heavy apps so NVIDIA's shader JIT cache pages can swap
+# into zram instead of being dropped under pressure. The tmpfs root is labelled
+# tmpfs and files created in it get appdomain_tmpfs (the 3.10 kernel has no
+# rootcontext= mount option), so the appdomain rules above that target
+# app_data_file/system_app_data_file do not match:
+#   avc: denied { write add_name remove_name } name=".glXXXXXX" tclass=dir
+#        scontext=u:r:untrusted_app:s0:c.. tcontext=u:object_r:tmpfs:s0
+#   avc: denied { create open unlink } name=".glXXXXXX" tclass=file
+#        scontext=u:r:untrusted_app:s0:c.. tcontext=u:object_r:appdomain_tmpfs:s0
+#   avc: denied { create write add_name } name="oat_primary/arm/*.tmp"
+#        (ART's profile compiler uses the same tmpfs-backed cache dir)
+# Without these the render thread cannot write its JIT cache under enforcing
+# and GL-heavy apps (Glimpse, HongGuo, FMRadio) hang or crash on first render.
+allow appdomain tmpfs:dir { write add_name remove_name search };
+allow appdomain appdomain_tmpfs:file create_file_perms;
