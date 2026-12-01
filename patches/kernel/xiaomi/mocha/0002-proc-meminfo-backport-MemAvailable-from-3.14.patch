@@ -1,0 +1,124 @@
+From 8f40c42ecede00af78013823363f9fa0728a7f7e Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Tue, 1 Dec 2026 10:59:30 +0800
+Subject: [PATCH] proc/meminfo: backport MemAvailable from 3.14
+
+3.10's /proc/meminfo has no MemAvailable row (added upstream in 3.14, commit
+3a825329), so everything that reads it - ActivityManager's availMem, DevCheck
+and every "free memory" widget - fell back to bare MemFree. On this 2GB device
+MemFree sits around 110MB while several hundred MB of page cache and reclaimable
+slab are actually reclaimable, so the tooling reported "memory full" on a healthy
+system.
+
+Add si_mem_available() using the upstream 3.14 formula (file LRU + half the
+page cache, capped at the low watermark, minus the un-reclaimable half of
+reclaimable slab) and print it in /proc/meminfo.
+
+Change-Id: Iad39635e34588c888fa838e4c5379be1e95c5b1a
+---
+ fs/proc/meminfo.c  |  2 ++
+ include/linux/mm.h |  4 ++++
+ mm/page_alloc.c    | 55 ++++++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 61 insertions(+)
+
+diff --git a/fs/proc/meminfo.c b/fs/proc/meminfo.c
+index 677ab67a..09086c8d 100644
+--- a/fs/proc/meminfo.c
++++ b/fs/proc/meminfo.c
+@@ -60,6 +60,7 @@ static int meminfo_proc_show(struct seq_file *m, void *v)
+ 	seq_printf(m,
+ 		"MemTotal:       %8lu kB\n"
+ 		"MemFree:        %8lu kB\n"
++		"MemAvailable:   %8lu kB\n"
+ 		"Buffers:        %8lu kB\n"
+ 		"Cached:         %8lu kB\n"
+ 		"SwapCached:     %8lu kB\n"
+@@ -116,6 +117,7 @@ static int meminfo_proc_show(struct seq_file *m, void *v)
+ 		,
+ 		K(i.totalram),
+ 		K(i.freeram),
++		K(si_mem_available()),
+ 		K(i.bufferram),
+ 		K(cached),
+ 		K(total_swapcache_pages()),
+diff --git a/include/linux/mm.h b/include/linux/mm.h
+index 5f45e27e..7ed72922 100644
+--- a/include/linux/mm.h
++++ b/include/linux/mm.h
+@@ -1430,6 +1430,10 @@ extern void __init mmap_init(void);
+ extern void show_mem(unsigned int flags);
+ extern void si_meminfo(struct sysinfo * val);
+ extern void si_meminfo_node(struct sysinfo *val, int nid);
++/* [mocha 2026-12-01] Backported from 3.14 (3a825329): MemAvailable estimate so
++ * Android (ActivityManager availMem, DevCheck etc.) sees realistic free memory
++ * instead of bare MemFree on this kernel. */
++extern unsigned long si_mem_available(void);
+ 
+ extern __printf(3, 4)
+ void warn_alloc_failed(gfp_t gfp_mask, int order, const char *fmt, ...);
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 09260373..12020cba 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -2951,6 +2951,61 @@ static inline void show_node(struct zone *zone)
+ 		printk("Node %d ", zone_to_nid(zone));
+ }
+ 
++/* [mocha 2026-12-01] Backported from 3.14 (commit 3a825329): estimate of memory
++ * available for userspace allocations without causing swapping or OOM. 3.10's
++ * /proc/meminfo lacks the MemAvailable row, so Android's ActivityManager and
++ * tools like DevCheck fell back to bare MemFree (~110MB) and reported "memory
++ * full" on a device that actually has several hundred MB of reclaimable cache. */
++unsigned long si_mem_available(void)
++{
++	unsigned long available;
++	unsigned long page_cache;
++	unsigned long wmark_low = 0;
++	unsigned long pages[NR_LRU_LISTS];
++	struct zone *zone;
++	int lru;
++
++	for_each_lru(lru)
++		pages[lru] = 0;
++
++	for_each_zone(zone) {
++		for_each_lru(lru)
++			pages[lru] += zone_page_state(zone, NR_LRU_BASE + lru);
++
++		wmark_low += low_wmark_pages(zone);
++	}
++
++	/*
++	 * Estimate the amount of memory available for userspace allocations,
++	 * without causing swapping.
++	 */
++	available = pages[LRU_ACTIVE_FILE] + pages[LRU_INACTIVE_FILE] -
++						total_swapcache_pages();
++
++	/*
++	 * Not all the page cache can be freed, otherwise the system will
++	 * start swapping. Assume at least half of the page cache, or the
++	 * low watermark memory amount, whichever is smaller, is needed.
++	 */
++	page_cache = pages[LRU_ACTIVE_FILE] + pages[LRU_INACTIVE_FILE] -
++						total_swapcache_pages();
++	available += page_cache / 2;
++	available = min(available, wmark_low);
++
++	/*
++	 * Part of the reclaimable slab consists of dependencies that other
++	 * tasks have on this memory allocation network, so do not count
++	 * this as fully available.
++	 */
++	available += global_page_state(NR_SLAB_RECLAIMABLE) -
++			min(global_page_state(NR_SLAB_RECLAIMABLE) / 2, 512*1024/PAGE_SIZE);
++
++	if (available < 0)
++		available = 0;
++
++	return available;
++}
++
+ void si_meminfo(struct sysinfo *val)
+ {
+ 	val->totalram = totalram_pages;
