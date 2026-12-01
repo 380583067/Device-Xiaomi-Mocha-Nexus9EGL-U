@@ -2448,6 +2448,61 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
  */
 #define FM_CODEC_CARD 1
 
+/* [mocha FM speaker switch] The FMRadio app sends "fm_output=speaker|headset"
+ * through AudioManager.setParameters() when the user toggles the speaker
+ * button. AudioSystem.setForceUse(FOR_PROPRIETARY) alone does not reach this
+ * legacy tinyALSA HAL, so track the requested output here and move DAC1's
+ * analogue feed between the MONO (speaker) and HPO (headphone) mixes.
+ * Defaults to speaker so the first power-up behaves like before. */
+static bool fm_active;
+static bool fm_output_speaker = true;
+
+/* Route the live FM feed to the selected output. Called both on power-up and
+ * when fm_output changes while FM is running. */
+static void fm_apply_output_route(void)
+{
+    struct mixer *mixer;
+    struct mixer_ctl *ctl;
+
+    if (!fm_active)
+        return;
+
+    mixer = mixer_open(FM_CODEC_CARD);
+    if (!mixer) {
+        ALOGE("fm_apply_output_route: cannot open mixer on card %d",
+              FM_CODEC_CARD);
+        return;
+    }
+
+    if (fm_output_speaker) {
+        /* Speaker: feed MONO mix (-> MONOAmp -> TFA speaker amps), mute HPO. */
+        ctl = mixer_get_ctl_by_name(mixer, "Mono DAC MIXL DAC L1 Switch");
+        if (ctl)
+            mixer_ctl_set_value(ctl, 0, 1);
+        ctl = mixer_get_ctl_by_name(mixer, "Mono DAC MIXR DAC R1 Switch");
+        if (ctl)
+            mixer_ctl_set_value(ctl, 0, 1);
+        ctl = mixer_get_ctl_by_name(mixer, "HPO MIX DAC1 Switch");
+        if (ctl)
+            mixer_ctl_set_value(ctl, 0, 0);
+        ALOGI("fm_apply_output_route: FM -> speaker (MONO DAC L1)");
+    } else {
+        /* Headset: feed HPO mix, disconnect the MONO mix. */
+        ctl = mixer_get_ctl_by_name(mixer, "HPO MIX DAC1 Switch");
+        if (ctl)
+            mixer_ctl_set_value(ctl, 0, 1);
+        ctl = mixer_get_ctl_by_name(mixer, "Mono DAC MIXL DAC L1 Switch");
+        if (ctl)
+            mixer_ctl_set_value(ctl, 0, 0);
+        ctl = mixer_get_ctl_by_name(mixer, "Mono DAC MIXR DAC R1 Switch");
+        if (ctl)
+            mixer_ctl_set_value(ctl, 0, 0);
+        ALOGI("fm_apply_output_route: FM -> headset (HPO DAC1)");
+    }
+
+    mixer_close(mixer);
+}
+
 static void fm_set_codec_route(bool enable)
 {
     struct mixer *mixer;
@@ -2488,26 +2543,17 @@ static void fm_set_codec_route(bool enable)
         ctl = mixer_get_ctl_by_name(mixer, "Stereo DAC MIXR DAC R1 Switch");
         if (ctl)
             mixer_ctl_set_value(ctl, 0, 1);
-        ctl = mixer_get_ctl_by_name(mixer, "HPO MIX DAC1 Switch");
-        if (ctl)
-            mixer_ctl_set_value(ctl, 0, 1);
-        /*
-         * [FM speaker fix 2026-11-26] Feed the speaker directly from DAC1 as
-         * well: the RT5671 MONO output (-> MONOAmp -> TFA speaker amps) is
-         * mixed from "Mono DAC MIX", whose DAC1 inputs are the L1/R1
-         * switches. Without these the FM feed only reaches the headphone and
-         * the speaker stays silent while FM is active. The feed is at a
-         * fixed codec level, scaled by the machine driver's FM Playback
-         * Volume control.
-         */
-        ctl = mixer_get_ctl_by_name(mixer, "Mono DAC MIXL DAC L1 Switch");
-        if (ctl)
-            mixer_ctl_set_value(ctl, 0, 1);
-        ctl = mixer_get_ctl_by_name(mixer, "Mono DAC MIXR DAC L1 Switch");
-        if (ctl)
-            mixer_ctl_set_value(ctl, 0, 1);
-        ALOGI("fm_set_codec_route: FM -> IF4 DAC -> HPO enabled");
+        /* [mocha FM speaker switch] Route DAC1 to the selected output
+         * (speaker by default) instead of hard-wiring both HPO and MONO.
+         * The FMRadio app can flip fm_output at runtime via setParameters. */
+        fm_active = true;
+        mixer_close(mixer);
+        fm_apply_output_route();
+        ALOGI("fm_set_codec_route: FM -> IF4 DAC -> %s enabled",
+              fm_output_speaker ? "speaker" : "headset");
+        return;
     } else {
+        fm_active = false;
         /* Restore the default media path (DAC1 <- IF1, headphone mix off). */
         ctl = mixer_get_ctl_by_name(mixer, "FM Switch");
         if (ctl)
@@ -2526,12 +2572,14 @@ static void fm_set_codec_route(bool enable)
         ctl = mixer_get_ctl_by_name(mixer, "Stereo DAC MIXR DAC R1 Switch");
         if (ctl)
             mixer_ctl_set_value(ctl, 0, 0);
-        /* [FM speaker fix 2026-11-26] Disconnect the DAC1 feed from the MONO
-         * (speaker) mix as well, so normal playback owns it exclusively. */
+        /* [mocha FM speaker switch] Disconnect the DAC1 feed from the MONO
+         * (speaker) mix as well, so normal playback owns it exclusively.
+         * RT5671 names the right-channel switch "DAC R1", not "DAC L1"
+         * (the old name silently failed to find the control). */
         ctl = mixer_get_ctl_by_name(mixer, "Mono DAC MIXL DAC L1 Switch");
         if (ctl)
             mixer_ctl_set_value(ctl, 0, 0);
-        ctl = mixer_get_ctl_by_name(mixer, "Mono DAC MIXR DAC L1 Switch");
+        ctl = mixer_get_ctl_by_name(mixer, "Mono DAC MIXR DAC R1 Switch");
         if (ctl)
             mixer_ctl_set_value(ctl, 0, 0);
         ctl = mixer_get_ctl_by_name(mixer, "HPO MIX DAC1 Switch");
@@ -2896,11 +2944,22 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
     struct str_parms *parms;
     char *str;
     char value[32];
+    int ret;
 
     ALOGW("adev_set_parameters '%s'", kvpairs);
 
     parms = str_parms_create_str(kvpairs);
     if (parms) {
+        /* [mocha FM speaker switch] FMRadio sends fm_output=speaker|headset
+         * from setSpeakerPhoneOn(). Switch DAC1's analogue feed accordingly. */
+        ret = str_parms_get_str(parms, "fm_output", value, sizeof(value));
+        if (ret >= 0) {
+            bool want_speaker = (strncmp(value, "speaker", 7) == 0);
+            if (want_speaker != fm_output_speaker) {
+                fm_output_speaker = want_speaker;
+                fm_apply_output_route();
+            }
+        }
         voice_trigger_set_params(adev, parms);
         str_parms_destroy(parms);
     }
