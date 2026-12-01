@@ -1,0 +1,34 @@
+diff --git a/jni/fmr/Android.bp b/jni/fmr/Android.bp
+index 07bb401..8a5f334 100644
+--- a/jni/fmr/Android.bp
++++ b/jni/fmr/Android.bp
+@@ -20,11 +20,21 @@ cc_library_shared {
+     cflags: select(soong_config_variable("libfmjni", "no_fm_firmware"), {
+         true: ["-DQCOM_NO_FM_FIRMWARE"],
+         default: [],
++    }) + select(soong_config_variable("libfmjni", "vendor"), {
++        // [mocha FM fix] The V4L2 backend dlopens libfmradio.v4l2-fm.so; this
++        // device installs it in /system/lib (32-bit). Default /vendor/lib64/
++        // would fail with "couldn't open path '/vendor/lib64/'".
++        "bcm": ["-DLIBRARY_PATH=\"/system/lib/\""],
++        default: [],
+     }),
+ 
+     srcs: select(soong_config_variable("libfmjni", "vendor"), {
+         "qcom": [":libfmjni-qcom-srcs"],
+         "slsi": [":libfmjni-slsi-srcs"],
++        // [mocha FM fix] Broadcom BCM4354 FM is V4L2-only on this device
++        // (/dev/radio0); the old default Broadcom fm_lib opens /dev/fm which
++        // does not exist. Use the device's V4L2 JNI instead.
++        "bcm": [":libfmjni-bcm-srcs"],
+         default: [
+             "fmr_core.cpp",
+             "fmr_err.cpp",
+@@ -38,6 +48,7 @@ cc_library_shared {
+     ] + select(soong_config_variable("libfmjni", "vendor"), {
+         "qcom": ["libfmjni-qcom-headers"],
+         "slsi": ["libfmjni-slsi-headers"],
++        "bcm": ["libfmjni-bcm-headers"],
+         default: [],
+     }),
+ 

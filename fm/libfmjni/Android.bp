@@ -1,0 +1,28 @@
+//
+// Copyright (C) 2014 The Android Open Source Project
+// SPDX-License-Identifier: Apache-2.0
+//
+
+// [mocha FM fix 2026-12-01] filegroup exposing this device's V4L2-based
+// libfmjni sources to packages/apps/FMRadio. The upstream FMRadio Android.bp
+// selects its JNI sources through soong_config_variable("libfmjni","vendor");
+// the default branch used to be the Broadcom fm_lib which opens /dev/fm.
+// On mocha the Broadcom BCM4354 FM driver is V4L2 only (/dev/radio0,
+// brcm_fmdrv) and there is no /dev/fm, so openDev() always failed with -1007
+// and the tuner never powered up. Pointing the default branch at these sources
+// makes libfmjni dlopen libfmradio.v4l2-fm.so, which drives /dev/radio0.
+//
+// This directory is already listed in PRODUCT_SOONG_NAMESPACES (mocha.mk), so
+// the filegroup is visible from the packages/apps/FMRadio namespace.
+filegroup {
+    name: "libfmjni-bcm-srcs",
+    srcs: [
+        "android_fm.cpp",
+        "android_fmradio_Receiver.cpp",
+    ],
+}
+
+cc_library_headers {
+    name: "libfmjni-bcm-headers",
+    export_include_dirs: ["."],
+}

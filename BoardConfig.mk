@@ -93,6 +93,11 @@ BUILD_BROKEN_PREBUILT_ELF_FILES := true
 # all three switches false the MTK namespace is added and the two collide.
 BOARD_HAVE_BCM_FM := false
 BOARD_HAVE_MTK_FM := true
+# [mocha FM fix 2026-12-01] The BCM4354 FM radio is exposed by the kernel as a
+# V4L2 device (/dev/radio0, driver brcm_fmdrv); there is no /dev/fm. Upper FMRadio
+# defaults libfmjni to the Broadcom fm_lib that opens /dev/fm, so openDev() fails
+# (-1007) and powerUp() never runs. Select the device's V4L2 JNI sources instead.
+$(call soong_config_set,libfmjni,vendor,bcm)
 # sysfs directory of bcm_ldisc.
 # Verified on device (2026-11-16, adb shell under TWRP):
 #     /sys/bus/platform/drivers/bcm_ldisc/ only holds bind/uevent/unbind and a
