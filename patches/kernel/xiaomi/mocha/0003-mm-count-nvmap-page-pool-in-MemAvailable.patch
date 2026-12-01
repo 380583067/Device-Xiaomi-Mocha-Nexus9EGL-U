@@ -1,0 +1,49 @@
+From 2a834b61e24eb30e6722ac197a7b493900d9ab31 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Tue, 1 Dec 2026 14:59:48 +0800
+Subject: [PATCH] mm: count the nvmap page pool in MemAvailable
+
+si_mem_available() (backported from 3.14) counts only LRU and reclaimable
+slab. The Tegra nvmap page pool caches hundreds of MB of freed graphics
+pages that are reclaimable on demand through the pool's registered shrinker
+(nvmap_page_pool_shrinker) - but they were invisible to MemAvailable, so on
+an idle 2GB device every gauge (ActivityManager, DevCheck) over-reported
+"used" memory by up to ~250MB compared to an equivalent device without
+nvmap (e.g. the Mi4's ion, whose pool behaves the same but is much smaller).
+
+Add nvmap_page_pool_get_unused_pages() (already exported by the driver and
+declared with an inline fallback in linux/nvmap.h) to the estimate.
+
+Change-Id: I4b496f40a60fa46b534246e7544c085566f72555
+---
+ mm/page_alloc.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 0cf95aeb..2b449264 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -17,6 +17,7 @@
+ #include <linux/stddef.h>
+ #include <linux/mm.h>
+ #include <linux/swap.h>
++#include <linux/nvmap.h>
+ #include <linux/interrupt.h>
+ #include <linux/pagemap.h>
+ #include <linux/jiffies.h>
+@@ -2994,6 +2995,15 @@ long si_mem_available(void)
+ 	available += global_page_state(NR_SLAB_RECLAIMABLE) -
+ 		     min(global_page_state(NR_SLAB_RECLAIMABLE) / 2, wmark_low);
+ 
++	/*
++	 * [mocha 2026-12-01] Pages cached in the Tegra nvmap page pool are
++	 * reclaimable on demand through the pool's shrinker, so count them as
++	 * available. Without this the pool hid up to ~250MB of an idle 2GB
++	 * device from MemAvailable, making every memory gauge (DevCheck,
++	 * ActivityManager) over-report usage by that amount.
++	 */
++	available += nvmap_page_pool_get_unused_pages();
++
+ 	if (available < 0)
+ 		available = 0;
+ 	return available;
