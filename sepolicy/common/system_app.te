@@ -212,3 +212,16 @@ allow system_app sysfs_tegra_info:file r_file_perms;
 # [enforcing bring-up 2026-11-26] Settings' RenderThread walks /data/local/tmp
 # (shell_data_file) while probing NV GL caches.
 allow system_app shell_data_file:dir search;
+
+# [enforcing fix 2026-12-01] The NVIDIA GL stack used by FMRadio/SystemUI
+# creates its shader JIT cache (.glXXXXXX) inside the app's /data cache, which
+# is mounted on tmpfs and labelled appdomain_tmpfs / tmpfs. The existing
+# system_app_data_file rule only covers the plain ext4 data path, so under
+# enforcing the JIT cache create/unlink was denied and the app hung on first
+# GPU render:
+#   avc: denied { write add_name remove_name } name=".glgle6OO" tclass=dir
+#        scontext=u:r:system_app:s0 tcontext=u:object_r:tmpfs:s0
+#   avc: denied { create open unlink } name=".glgle6OO" tclass=file
+#        scontext=u:r:system_app:s0 tcontext=u:object_r:appdomain_tmpfs:s0
+allow system_app tmpfs:dir { write add_name remove_name search };
+allow system_app appdomain_tmpfs:file create_file_perms;

@@ -1,0 +1,12 @@
+# The mocha camera HAL is a passthrough implementation loaded inside
+# android.hardware.camera.provider@2.4-service. It talks to the camera HAL
+# through vndbinder (/dev/vndbinder), which is a separate binder context from
+# the framework binder. On this legacy vendor stack the default HAL domain has
+# no rule for that node, so every camera open is denied under enforcing:
+#   avc: denied { read write open ioctl } for path="/dev/vndbinder"
+#        scontext=u:r:hal_camera_default:s0 tcontext=u:object_r:vndbinder_device:s0
+#        tclass=chr_file
+# Grant the vndbinder node and the matching service-manager use, mirroring the
+# rule already present for hal_graphics_composer_default.
+vndbinder_use(hal_camera_default);
+allow hal_camera_default vndbinder_device:chr_file { read write ioctl };

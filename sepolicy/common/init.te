@@ -80,3 +80,11 @@ allow init system_server:binder { call transfer };
 # [2026-11-27 boot audit 23:52] NVIDIA init.rc chmods /proc/last_kmsg during
 # early boot (observed under enforcing with the 2026-11-27 23:44 policy set).
 allow init proc:file setattr;
+
+# [enforcing fix 2026-12-01] The restored wifi@1.0-service.legacy runs in the
+# init domain on this non-Treble tree. During startup it reads/writes its
+# netlink socket before the wifi HAL transitions; denying that under enforcing
+# aborts the HAL:
+#   avc: denied { read write } comm="wifi@1.0-servic"
+#        scontext=u:r:init:s0 tcontext=u:r:init:s0 tclass=netlink_socket
+allow init self:netlink_socket { read write };
