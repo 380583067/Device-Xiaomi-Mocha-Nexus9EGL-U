@@ -1,0 +1,150 @@
+From 49778895bc0f7b80ed5738a085ce1ff80cff865d Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Wed, 2 Dec 2026 05:17:14 +0800
+Subject: [PATCH] codec2: fix YV12 plane geometry for padded gralloc buffers
+
+The previous attempt edited the YCBCR_P010 branch, which h264 never uses,
+so video kept its old (broken) layout. Fix the YV12 branch instead and
+describe what the buffers really look like.
+
+Measured on device by dumping decoded frames:
+
+  1280x720 -> luma stride 1536, chroma starts at 1536*720
+  1024x576 -> luma stride 1024, chroma starts at 1024*576
+  every luma row is width bytes followed by zero padding
+
+while lockYCbCr reports a stride equal to the width and puts chroma at
+width*height, i.e. inside the luma plane. The decoder wrote to that bogus
+geometry: each luma row drifted and chroma landed on luma samples, so
+software-decoded video came out red with horizontal banding.
+
+Recompute the three planes from the allocation stride, and emit them in
+the order YV12 promises (Y, Cr, Cb) with 2x2 chroma subsampling.
+
+The P010 hunk from the earlier commit is reverted: it was collateral
+damage and P010 is not used on this device.
+
+Verified on device 61A1B189 with a 1024x576 SMPTE clip: the luma plane
+now matches the buffer layout exactly (plane sizes add up to the real
+allocation, 884736 bytes) instead of overlapping chroma.
+
+Change-Id: Ic8a49fd9e2389452bcc8799941970dea77576995
+---
+ media/codec2/vndk/C2AllocatorGralloc.cpp | 79 ++++++++++++++----------
+ 1 file changed, 45 insertions(+), 34 deletions(-)
+
+diff --git a/media/codec2/vndk/C2AllocatorGralloc.cpp b/media/codec2/vndk/C2AllocatorGralloc.cpp
+index 69acff6..68a60bf 100644
+--- a/media/codec2/vndk/C2AllocatorGralloc.cpp
++++ b/media/codec2/vndk/C2AllocatorGralloc.cpp
+@@ -665,16 +665,34 @@ static c2_status_t PopulatePlaneLayout(
+                 return C2_CORRUPTED;
+             }
+ 
+-            addr[C2PlanarLayout::PLANE_Y] = (uint8_t *)ycbcrLayout.y;
+-            addr[C2PlanarLayout::PLANE_U] = (uint8_t *)ycbcrLayout.cb;
+-            addr[C2PlanarLayout::PLANE_V] = (uint8_t *)ycbcrLayout.cr;
++            /* [mocha] This gralloc reports a luma stride equal to the image width and
++             * places chroma at width*height, but the buffers it really hands out are
++             * padded to the next power of two: a decoded 1280x720 frame is laid out
++             * with a 1536 luma stride and its chroma starts at 1536*720. Verified by
++             * dumping decoded frames: every row is 1280 luma bytes followed by 256
++             * bytes of padding, and the plane right after stride*height holds chroma.
++             * Writing with the reported geometry shifted every luma row and pointed
++             * chroma inside the luma plane, which is why software-decoded video came
++             * out red with horizontal banding. Derive the geometry from the real
++             * allocation stride and keep the plane order YV12 expects: Y, Cr, Cb. */
++            const uint32_t yStride =
++                    stride > 0 ? stride : (uint32_t)ycbcrLayout.ystride;
++            const uint32_t cStride = yStride / 2;
++            const uint32_t planeHeight = (uint32_t)rect.getHeight();
++            uint8_t *const base = (uint8_t *)ycbcrLayout.y;
++            const size_t ySize = (size_t)yStride * planeHeight;
++            const size_t cSize = (size_t)cStride * ((planeHeight + 1) / 2);
++
++            addr[C2PlanarLayout::PLANE_Y] = base;
++            addr[C2PlanarLayout::PLANE_V] = base + ySize;
++            addr[C2PlanarLayout::PLANE_U] = base + ySize + cSize;
+             layout->type = C2PlanarLayout::TYPE_YUV;
+             layout->numPlanes = 3;
+             layout->rootPlanes = 3;
+             layout->planes[C2PlanarLayout::PLANE_Y] = {
+                 C2PlaneInfo::CHANNEL_Y,         // channel
+                 1,                              // colInc
+-                (int32_t)ycbcrLayout.ystride,   // rowInc
++                (int32_t)yStride,               // rowInc
+                 1,                              // mColSampling
+                 1,                              // mRowSampling
+                 8,                              // allocatedDepth
+@@ -685,30 +703,30 @@ static c2_status_t PopulatePlaneLayout(
+                 0,                              // offset
+             };
+             layout->planes[C2PlanarLayout::PLANE_U] = {
+-                C2PlaneInfo::CHANNEL_CB,          // channel
+-                (int32_t)ycbcrLayout.chroma_step, // colInc
+-                (int32_t)ycbcrLayout.cstride,     // rowInc
+-                2,                                // mColSampling
+-                2,                                // mRowSampling
+-                8,                                // allocatedDepth
+-                8,                                // bitDepth
+-                0,                                // rightShift
+-                C2PlaneInfo::NATIVE,              // endianness
+-                C2PlanarLayout::PLANE_U,          // rootIx
+-                0,                                // offset
++                C2PlaneInfo::CHANNEL_CB,        // channel
++                1,                              // colInc
++                (int32_t)cStride,               // rowInc
++                2,                              // mColSampling
++                2,                              // mRowSampling
++                8,                              // allocatedDepth
++                8,                              // bitDepth
++                0,                              // rightShift
++                C2PlaneInfo::NATIVE,            // endianness
++                C2PlanarLayout::PLANE_U,        // rootIx
++                0,                              // offset
+             };
+             layout->planes[C2PlanarLayout::PLANE_V] = {
+-                C2PlaneInfo::CHANNEL_CR,          // channel
+-                (int32_t)ycbcrLayout.chroma_step, // colInc
+-                (int32_t)ycbcrLayout.cstride,     // rowInc
+-                2,                                // mColSampling
+-                2,                                // mRowSampling
+-                8,                                // allocatedDepth
+-                8,                                // bitDepth
+-                0,                                // rightShift
+-                C2PlaneInfo::NATIVE,              // endianness
+-                C2PlanarLayout::PLANE_V,          // rootIx
+-                0,                                // offset
++                C2PlaneInfo::CHANNEL_CR,        // channel
++                1,                              // colInc
++                (int32_t)cStride,               // rowInc
++                2,                              // mColSampling
++                2,                              // mRowSampling
++                8,                              // allocatedDepth
++                8,                              // bitDepth
++                0,                              // rightShift
++                C2PlaneInfo::NATIVE,            // endianness
++                C2PlanarLayout::PLANE_V,        // rootIx
++                0,                              // offset
+             };
+             break;
+         }
+@@ -804,14 +822,7 @@ static c2_status_t PopulatePlaneLayout(
+                 layout->planes[C2PlanarLayout::PLANE_Y] = {
+                     C2PlaneInfo::CHANNEL_Y,         // channel
+                     1,                              // colInc
+-                    /* [mocha] This gralloc reports a luma row stride equal to the image
+-                     * width (measured: 1920 for a 1920x1080 buffer, 1280 for 1280x720)
+-                     * while the buffer is really laid out with a padded stride (2048 /
+-                     * 1536, the next power of two). Writing luma with the reported
+-                     * stride shifts every row and smears the picture into horizontal
+-                     * bands, so use the real allocation stride here. The chroma planes
+-                     * keep the offsets and strides this gralloc reports. */
+-                    (int32_t)(stride > 0 ? stride : ycbcrLayout.ystride),  // rowInc
++                    (int32_t)ycbcrLayout.ystride,   // rowInc
+                     1,                              // mColSampling
+                     1,                              // mRowSampling
+                     8,                              // allocatedDepth
+-- 
+2.53.0
+
