@@ -27,12 +27,18 @@ LOCAL_PATH := $(call my-dir)
 # service) while every telephony caller already takes its no-telephony path.
 # Telecom (android.server.telecom) is a separate package, runs inside
 # system_server and is kept: in-app calls and the audio route still use it.
+#
+# SecureElement (com.android.se): the OMAPI service holds a permanent process
+# (~22-37MB RSS) for a secure element this tablet does not have - pm list
+# features shows no android.hardware.nfc and there is no eSE on the T124 board.
+# [2026-12-01 memory tuning] removed so the RAM goes to actual apps instead.
 include $(CLEAR_VARS)
 LOCAL_MODULE := RemovePackages
 LOCAL_MODULE_CLASS := APPS
 LOCAL_MODULE_TAGS := optional
 LOCAL_OVERRIDES_PACKAGES := \
-    TeleService
+    TeleService \
+    SecureElement
 LOCAL_UNINSTALLABLE_MODULE := true
 LOCAL_CERTIFICATE := PRESIGNED
 LOCAL_SRC_FILES := /dev/null
