@@ -1,7 +1,0 @@
-// mocha V4L2 frame grabber (temporary debug tool, not shipped)
-cc_binary {
-    name: "v4l2grab",
-    srcs: ["v4l2grab.c"],
-    cflags: ["-Wno-unused-parameter"],
-    vendor: false,
-}
