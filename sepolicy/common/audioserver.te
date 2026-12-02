@@ -33,3 +33,9 @@ get_prop(audioserver, vendor_default_prop)
 # holds the "bt_audio_streaming" kernel wakelock while an A2DP stream is
 # started, so LP0 suspend cannot stall playback mid-stream.
 allow audioserver sysfs_wake_lock:file rw_file_perms;
+
+# [BT audio 2026-12-02] The A2DP HAL publishes sys.mocha.bt_audio_streaming so
+# init can hold the streaming wakelock as a second holder (initfiles/init.t124.rc).
+# Without this the property set is denied once the device can run enforcing, and
+# the SoC would be allowed to try LP0 in the middle of a stream again.
+set_prop(audioserver, system_prop)

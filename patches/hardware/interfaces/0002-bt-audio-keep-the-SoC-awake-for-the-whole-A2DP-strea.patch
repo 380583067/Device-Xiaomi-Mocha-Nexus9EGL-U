@@ -1,4 +1,4 @@
-From fc0e26a7dda47b4f8aab1abf214c17b52e4c567d Mon Sep 17 00:00:00 2001
+From 48ff3d2a2bd06723a83ebca0b9d167d7461d44a9 Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
 Date: Wed, 2 Dec 2026 14:12:53 +0800
 Subject: [PATCH] bt audio: keep the SoC awake for the whole A2DP stream
@@ -23,26 +23,27 @@ did through the kernel.
 
 Change-Id: I92448fe56d4c265b5fa271dd8f49871a24070382
 ---
- .../2.1/default/BluetoothAudioProvider.cpp    | 108 ++++++++++++++++++
- 1 file changed, 108 insertions(+)
+ .../2.1/default/BluetoothAudioProvider.cpp    | 117 ++++++++++++++++++
+ 1 file changed, 117 insertions(+)
 
 diff --git a/bluetooth/audio/2.1/default/BluetoothAudioProvider.cpp b/bluetooth/audio/2.1/default/BluetoothAudioProvider.cpp
-index 38889ae..ee7e14e 100644
+index 38889ae..d980279 100644
 --- a/bluetooth/audio/2.1/default/BluetoothAudioProvider.cpp
 +++ b/bluetooth/audio/2.1/default/BluetoothAudioProvider.cpp
-@@ -20,6 +20,11 @@
+@@ -19,6 +19,12 @@
+ #include "BluetoothAudioProvider.h"
  
  #include <android-base/logging.h>
- 
++#include <android-base/properties.h>
++
 +#include <chrono>
 +#include <fstream>
 +#include <mutex>
 +#include <thread>
-+
+ 
  #include "BluetoothAudioSessionReport_2_1.h"
  #include "BluetoothAudioSupportedCodecsDB_2_1.h"
- 
-@@ -37,11 +42,105 @@ using ::android::hardware::Void;
+@@ -37,11 +43,113 @@ using ::android::hardware::Void;
  
  using DataMQ = MessageQueue<uint8_t, kSynchronizedReadWrite>;
  
@@ -91,6 +92,12 @@ index 38889ae..ee7e14e 100644
 +    // Called for every control-path event that means audio is flowing.
 +    void onActivity() {
 +      std::lock_guard<std::mutex> guard(mMutex);
++      // Publish the state so init can hold the same lock as a second holder
++      // (see initfiles/init.t124.rc): a userspace-only lock disappears if this
++      // process is ever restarted mid-stream.
++      if (!mHeld) {
++        ::android::base::SetProperty("sys.mocha.bt_audio_streaming", "1");
++      }
 +      mDeadline = std::chrono::steady_clock::now() +
 +                  std::chrono::milliseconds(kGraceMs);
 +      if (!mHeld) {
@@ -109,6 +116,7 @@ index 38889ae..ee7e14e 100644
 +      if (mHeld) {
 +        write_wake_lock(false);
 +        mHeld = false;
++        ::android::base::SetProperty("sys.mocha.bt_audio_streaming", "0");
 +      }
 +      mDeadline = std::chrono::steady_clock::time_point{};
 +    }
@@ -125,6 +133,7 @@ index 38889ae..ee7e14e 100644
 +        if (std::chrono::steady_clock::now() >= mDeadline) {
 +          write_wake_lock(false);
 +          mHeld = false;
++          ::android::base::SetProperty("sys.mocha.bt_audio_streaming", "0");
 +          mWatchdogRunning = false;
 +          return;
 +        }
@@ -148,7 +157,7 @@ index 38889ae..ee7e14e 100644
    provider_->endSession();
  }
  
-@@ -107,6 +206,9 @@ Return<void> BluetoothAudioProvider::streamStarted(
+@@ -107,6 +215,9 @@ Return<void> BluetoothAudioProvider::streamStarted(
    if (stack_iface_) {
      BluetoothAudioSessionReport_2_1::ReportControlStatus(session_type_, true,
                                                           status);
@@ -158,7 +167,7 @@ index 38889ae..ee7e14e 100644
    } else {
      LOG(WARNING) << __func__ << " - SessionType=" << toString(session_type_)
                   << ", status=" << toString(status) << " has NO session";
-@@ -127,6 +229,9 @@ Return<void> BluetoothAudioProvider::streamSuspended(
+@@ -127,6 +238,9 @@ Return<void> BluetoothAudioProvider::streamSuspended(
    if (stack_iface_) {
      BluetoothAudioSessionReport_2_1::ReportControlStatus(session_type_, false,
                                                           status);
@@ -168,7 +177,7 @@ index 38889ae..ee7e14e 100644
    } else {
      LOG(WARNING) << __func__ << " - SessionType=" << toString(session_type_)
                   << ", status=" << toString(status) << " has NO session";
-@@ -146,6 +251,9 @@ Return<void> BluetoothAudioProvider::endSession() {
+@@ -146,6 +260,9 @@ Return<void> BluetoothAudioProvider::endSession() {
                << " has NO session";
    }
  
