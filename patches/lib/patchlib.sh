@@ -24,17 +24,20 @@ pl_init() {
     PL_ONLY=""
     PL_CATEGORY=""
     PL_LIST=0
+    PL_DRY_RUN=0
 }
 
 pl_usage() {
     cat <<EOF
-usage: $(basename "$0") [--only <repo path>] [--category <name>] [--list]
+usage: $(basename "$0") [--only <repo path>] [--category <name>] [--list] [--dry-run]
 
   --only <repo path>  restrict the run to one source project,
                       e.g. --only frameworks/av
   --category <name>   restrict the run to one category from patches/categories,
-                      e.g. --category camera
+                      e.g. --category kernel   (see --list for all of them)
   --list              print the series grouped by category, then exit
+  --dry-run           report what would happen and change nothing
+                      (check.sh is always dry; install/uninstall honour this)
 EOF
 }
 
@@ -47,12 +50,16 @@ pl_parse_args() {
                 shift 2
                 ;;
             --category)
-                [[ -n "${2:-}" ]] || pl_die "--category needs a name, e.g. --category camera"
+                [[ -n "${2:-}" ]] || pl_die "--category needs a name, e.g. --category kernel"
                 PL_CATEGORY="$2"
                 shift 2
                 ;;
             --list)
                 PL_LIST=1
+                shift
+                ;;
+            --dry-run)
+                PL_DRY_RUN=1
                 shift
                 ;;
             -h|--help)
@@ -173,7 +180,9 @@ pl_is_applied() {
     fi
     pid="$(git patch-id --stable < "$patch" 2>/dev/null | cut -d' ' -f1)"
     [[ -n "$pid" ]] || return 1
-    for commit in $(git -C "$repo" rev-list -40 HEAD 2>/dev/null); do
+    # 200 rather than 40: the device tree itself carries dozens of patch-archive
+    # commits, and a project's own series can sit well below the tip.
+    for commit in $(git -C "$repo" rev-list -200 HEAD 2>/dev/null); do
         if git -C "$repo" diff-tree -p "$commit" 2>/dev/null \
                 | git patch-id --stable 2>/dev/null \
                 | awk '{print $1}' | grep -qx "$pid"; then
@@ -205,18 +214,25 @@ pl_category_summary() {
 }
 
 # What has to be rebuilt after touching each category. Only the categories that
-# are actually in the current selection are printed, so `--category camera`
+# are actually in the current selection are printed, so `--category kernel`
 # does not tell the user to rebuild the whole tree.
 pl_rebuild_hint() {
     local patch rel repo category
+    # Keep the keys in sync with patches/categories; anything unknown falls back
+    # to a full OTA build.
     local -A hints=(
-        [camera]="m -j22 camera.tegra   # then reinstall /system/lib/hw/camera.tegra.so"
-        [media]="m -j22 libstagefright libstagefright_omx"
-        [display]="m -j22 libsurfaceflinger libbinder"
-        [wifi]="m -j22 libwifi-hal-bcm"
-        [power]="m -j22 charger android.hardware.health@2.1-service"
-        [system]="m -j22   # framework/base and package changes need a full system image"
+        [kernel]="m -j13 bootimage   # then flash boot.img (LNX partition)"
+        [av]="m -j22 libstagefright libcodec2_vndk   # or a full OTA for the APEX copy"
+        [codec]="m -j22 libstagefright_soft_avcdec libcodec2_soft_avcdec"
+        [display]="m -j22 surfaceflinger libui libEGL   # RenderEngine is inside surfaceflinger"
+        [wifi]="m -j22 libwifi-hal-bcm android.hardware.wifi-service"
+        [bluetooth]="m -j22 libbluetooth"
+        [bpf]="m -j22 netd libnetd_client   # plus a full OTA for the APEX modules"
+        [fm]="m -j22 FMRadio"
+        [usb]="m -j22 adbd   # adbd lives in system/apex/com.android.adbd.apex"
+        [runtime]="m -j22 libcrypto   # art changes need a full OTA"
         [build]="m -j16 otapackage   # build-system edits only take effect on a full build"
+        [memory]="m -j22 lmkd"
         [other]="m -j16 otapackage"
     )
     local -A wanted=()

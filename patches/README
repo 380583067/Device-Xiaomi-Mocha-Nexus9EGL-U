@@ -6,6 +6,12 @@ as a patch, grouped by the LineageOS source project it belongs to. Nothing in
 this directory is built into the image; the scripts apply the series to the
 source tree after a `repo sync`.
 
+Three projects are deliberately absent: `device/xiaomi/mocha` (this tree),
+`kernel/xiaomi/mocha` and `vendor/xiaomi/mocha` are separate Git projects on
+github.com/380583067, so their changes are ordinary commits there and a repo
+sync brings them in. Only the projects that a sync would otherwise overwrite
+need a patch here.
+
 Layout
 ------
 
@@ -25,23 +31,40 @@ grouping lives in `patches/categories` instead:
 
   bpf     the no-eBPF survival series for the 3.10 kernel: system/bpf loader,
           system/core cgroupv2, system/netd, system/security (keystore),
-          packages/modules/{Connectivity,NetworkStack,DnsResolver}. The bpf()
-          syscall is stubbed out in the kernel (CONFIG_BPF_SYSCALL=n), so
-          netbpfload and every BpfMap user must tolerate ENOSYS / missing
-          maps instead of aborting. The 32-bit ARM bpf() implementation
-          corrupts kernel memory on this device, which is why it is disabled
-          outright.
+          packages/modules/{Connectivity,NetworkStack,DnsResolver}. The kernel
+          keeps CONFIG_BPF_SYSCALL=y but routes syscall 386 back to
+          sys_ni_syscall, so bpf() is unreachable and netbpfload plus every
+          BpfMap user must tolerate ENOSYS / missing maps instead of aborting.
+          The 32-bit ARM bpf() implementation corrupts kernel memory on this
+          device, which is why it can never be reached.
   wifi    hardware/interfaces/0001 (restore the HIDL WiFi HAL that A15
           removed), hardware/lineage/interfaces/0001 (restore
           wifi@1.0-service.legacy for bcmdhd, rebuilt against the 22.2
-          libwifi-hal-bcm static library).
+          libwifi-hal-bcm static library), hardware/broadcom/wlan/0001 (the
+          HAL survives framework calls that arrive before wlan0 exists).
   build   external/javaparser/0001 (upgrade javaparser-core to 3.25.10 for
           Java 14+ syntax - switch expressions / records in system_server),
           frameworks/base/0001-0002 (cgroup failure tolerance in zygote and
           ProcessList; protologtool per-thread RAW parser configuration for
-          javaparser 3.25), build/make/0001 (hack from the galaxys7 set).
-  camera  frameworks/av/0001 (vendor CameraParameter passthrough used by the
-          mocha camera HAL).
+          javaparser 3.25), build/make/0001-0004 (galaxys7 hack, target_files
+          zip without symlink following, uncompressed APEX, handheld_system
+          trimming) and build/soong/0001 (soong_ui truncates its trace/log in
+          place instead of rotating, which used to exhaust the build host's
+          file-removal quota mid-build).
+  av      frameworks/av/0001 (vendor CameraParameter passthrough used by the
+          mocha camera HAL) and frameworks/av/0002 (Codec2 YV12 plane geometry
+          for these power-of-two padded gralloc buffers).
+  codec   external/libavc/0001-0002: the NEON decoder paths corrupt output on
+          this 32-bit build (rows 6-7 of every 16-row block), so the plain-C
+          paths are selected and the decoder is built at -O1.
+  fm      packages/apps/FMRadio/0001-0003: buffer-size fallback when A15's
+          audio policy rejects the 44.1 kHz PCM16 record config, the bcm V4L2
+          JNI source selection, and the setParameters() notification the
+          tinyALSA HAL needs to switch speaker/headset.
+  usb     packages/modules/adb/0001: functionfs has no AIO on this kernel, so
+          adbd falls back to blocking endpoint I/O instead of staying offline.
+  memory  system/memory/lmkd/0001: no per-node stats section in the 3.10
+          /proc/zoneinfo, so free-memory bookkeeping must parse what exists.
 
   display frameworks/native/0001-0012 and external/skia/0001. The first two
           are the galaxys7 responsiveness tuning (no gpuservice, no HWC

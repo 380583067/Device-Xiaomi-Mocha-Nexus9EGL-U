@@ -22,6 +22,7 @@ fi
 
 undone=()
 uninstall_failed=0
+dry_count=0
 
 for ((i=${#PL_PATCHES[@]} - 1; i >= 0; i--)); do
     patch="${PL_PATCHES[$i]}"
@@ -30,6 +31,20 @@ for ((i=${#PL_PATCHES[@]} - 1; i >= 0; i--)); do
     if ! pl_verify_repo "$patch"; then
         uninstall_failed=1
         break
+    fi
+
+    # Dry run mirrors the real classification: only a change that lives in the
+    # worktree can be reversed, one that is committed needs a git revert.
+    if (( PL_DRY_RUN )); then
+        if git -C "$(pl_repo_path "$patch")" apply --reverse --check "$patch" >/dev/null 2>&1; then
+            printf 'WOULD REVERSE %s\n' "$relative_patch"
+            dry_count=$((dry_count + 1))
+        elif pl_is_applied "$patch"; then
+            printf 'WOULD SKIP    %s (committed in project history)\n' "$relative_patch"
+        else
+            printf 'WOULD SKIP    %s (not applied)\n' "$relative_patch"
+        fi
+        continue
     fi
 
     if pl_is_applied "$patch"; then
@@ -50,6 +65,11 @@ for ((i=${#PL_PATCHES[@]} - 1; i >= 0; i--)); do
         break
     fi
 done
+
+if (( PL_DRY_RUN )); then
+    printf '\nDry run: %d patch(es) would be reversed. Nothing was changed.\n' "$dry_count"
+    exit 0
+fi
 
 if (( uninstall_failed != 0 )); then
     # Restore only what this invocation reversed, preserving unrelated staged

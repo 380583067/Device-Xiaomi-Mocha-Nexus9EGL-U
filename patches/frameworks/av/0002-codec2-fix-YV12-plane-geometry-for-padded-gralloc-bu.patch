@@ -1,40 +1,38 @@
-From 49778895bc0f7b80ed5738a085ce1ff80cff865d Mon Sep 17 00:00:00 2001
+From 746632d7c6701067475649302dfb4df93fe74434 Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
-Date: Wed, 2 Dec 2026 05:17:14 +0800
+Date: Wed, 2 Dec 2026 10:00:13 +0800
 Subject: [PATCH] codec2: fix YV12 plane geometry for padded gralloc buffers
 
-The previous attempt edited the YCBCR_P010 branch, which h264 never uses,
-so video kept its old (broken) layout. Fix the YV12 branch instead and
-describe what the buffers really look like.
-
-Measured on device by dumping decoded frames:
+This vendor gralloc reports a luma stride equal to the image width and
+places chroma at width*height, but the buffers it hands out are padded to
+the next power of two. Dumping decoded frames on the device shows what the
+layout really is:
 
   1280x720 -> luma stride 1536, chroma starts at 1536*720
   1024x576 -> luma stride 1024, chroma starts at 1024*576
-  every luma row is width bytes followed by zero padding
+  every luma row is width bytes of samples followed by zero padding
 
-while lockYCbCr reports a stride equal to the width and puts chroma at
-width*height, i.e. inside the luma plane. The decoder wrote to that bogus
-geometry: each luma row drifted and chroma landed on luma samples, so
-software-decoded video came out red with horizontal banding.
+So both values lockYCbCr reports are wrong for these buffers: writing with
+the reported stride shifted every luma row, and chroma landed inside the
+luma plane. Software-decoded video therefore came out red with horizontal
+banding.
 
-Recompute the three planes from the allocation stride, and emit them in
-the order YV12 promises (Y, Cr, Cb) with 2x2 chroma subsampling.
+Derive the three planes from the real allocation stride instead and emit
+them in the order YV12 promises (Y, Cr, Cb, 2x2 chroma subsampling).
 
-The P010 hunk from the earlier commit is reverted: it was collateral
-damage and P010 is not used on this device.
+The one-frame dump used to pin this down also confirms the result: for a
+1024x576 frame the planes add up to 884736 bytes, exactly the allocation
+size, instead of overlapping.
 
-Verified on device 61A1B189 with a 1024x576 SMPTE clip: the luma plane
-now matches the buffer layout exactly (plane sizes add up to the real
-allocation, 884736 bytes) instead of overlapping chroma.
+Verified on device 61A1B189 with a 1024x576 SMPTE clip.
 
-Change-Id: Ic8a49fd9e2389452bcc8799941970dea77576995
+Change-Id: Ic52e22b8d3b0dd9fb532a7b8ca74dd644b000330
 ---
- media/codec2/vndk/C2AllocatorGralloc.cpp | 79 ++++++++++++++----------
- 1 file changed, 45 insertions(+), 34 deletions(-)
+ media/codec2/vndk/C2AllocatorGralloc.cpp | 70 +++++++++++++++---------
+ 1 file changed, 44 insertions(+), 26 deletions(-)
 
 diff --git a/media/codec2/vndk/C2AllocatorGralloc.cpp b/media/codec2/vndk/C2AllocatorGralloc.cpp
-index 69acff6..68a60bf 100644
+index 971b5a5..68a60bf 100644
 --- a/media/codec2/vndk/C2AllocatorGralloc.cpp
 +++ b/media/codec2/vndk/C2AllocatorGralloc.cpp
 @@ -665,16 +665,34 @@ static c2_status_t PopulatePlaneLayout(
@@ -129,22 +127,6 @@ index 69acff6..68a60bf 100644
              };
              break;
          }
-@@ -804,14 +822,7 @@ static c2_status_t PopulatePlaneLayout(
-                 layout->planes[C2PlanarLayout::PLANE_Y] = {
-                     C2PlaneInfo::CHANNEL_Y,         // channel
-                     1,                              // colInc
--                    /* [mocha] This gralloc reports a luma row stride equal to the image
--                     * width (measured: 1920 for a 1920x1080 buffer, 1280 for 1280x720)
--                     * while the buffer is really laid out with a padded stride (2048 /
--                     * 1536, the next power of two). Writing luma with the reported
--                     * stride shifts every row and smears the picture into horizontal
--                     * bands, so use the real allocation stride here. The chroma planes
--                     * keep the offsets and strides this gralloc reports. */
--                    (int32_t)(stride > 0 ? stride : ycbcrLayout.ystride),  // rowInc
-+                    (int32_t)ycbcrLayout.ystride,   // rowInc
-                     1,                              // mColSampling
-                     1,                              // mRowSampling
-                     8,                              // allocatedDepth
 -- 
 2.53.0
 

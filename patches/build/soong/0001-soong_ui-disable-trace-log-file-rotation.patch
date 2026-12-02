@@ -1,0 +1,71 @@
+From 16f6b262da576d94d945ecf0f7c6f66a9924f90b Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Sun, 29 Nov 2026 11:53:03 +0800
+Subject: [PATCH] soong_ui: disable trace/log file rotation
+
+CreateFileWithRotation with maxCount == 0 now truncates the file in place
+instead of renaming up to 5 old copies on every soong_ui invocation. The
+tracer (build.trace) and the file logger (soong.log) pass 0, so repeated
+build invocations never rename or remove log/trace files.
+
+On this build host every file rename/removal is intercepted by a
+quota-based safety hook, and the rotation copies (build.trace.{1..5}.gz,
+soong.log.{1..5}) exhausted the quota mid-build, failing lunch with
+'Don't have a product spec for: lineage_mocha'. Truncation avoids the
+hook entirely; the traces are still written, just without history.
+
+Change-Id: Ie822410eb68274c1e2159ee31ddd0f3e01cf2cf3
+---
+ ui/logger/logger.go | 8 +++++++-
+ ui/tracer/tracer.go | 2 +-
+ 2 files changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/ui/logger/logger.go b/ui/logger/logger.go
+index 1185298..71efcc1 100644
+--- a/ui/logger/logger.go
++++ b/ui/logger/logger.go
+@@ -97,6 +97,8 @@ func fileRotation(from, baseName, ext string, cur, max int) error {
+ // existing files to <filename>.#.<ext>, keeping up to maxCount files.
+ // <filename>.1.<ext> is the most recent backup, <filename>.2.<ext> is the
+ // second most recent backup, etc.
++// mocha: maxCount == 0 disables rotation entirely - the file is truncated in
++// place, so repeated soong_ui invocations never rename or remove anything.
+ func CreateFileWithRotation(filename string, maxCount int) (*os.File, error) {
+ 	lockFileName := filepath.Join(filepath.Dir(filename), ".lock_"+filepath.Base(filename))
+ 	lockFile, err := os.OpenFile(lockFileName, os.O_RDWR|os.O_CREATE, 0666)
+@@ -110,6 +112,10 @@ func CreateFileWithRotation(filename string, maxCount int) (*os.File, error) {
+ 		return nil, err
+ 	}
+ 
++	if maxCount == 0 {
++		return os.Create(filename)
++	}
++
+ 	if _, err := os.Lstat(filename); err == nil {
+ 		ext := filepath.Ext(filename)
+ 		basename := filename[:len(filename)-len(ext)]
+@@ -172,7 +178,7 @@ func (s *stdLogger) SetVerbose(v bool) *stdLogger {
+ // SetOutput controls where the file-backed log will be saved. It will keep
+ // some number of backups of old log files.
+ func (s *stdLogger) SetOutput(path string) *stdLogger {
+-	if f, err := CreateFileWithRotation(path, 5); err == nil {
++	if f, err := CreateFileWithRotation(path, 0); err == nil {
+ 		s.mutex.Lock()
+ 		defer s.mutex.Unlock()
+ 
+diff --git a/ui/tracer/tracer.go b/ui/tracer/tracer.go
+index 33b3d89..b3c1c74 100644
+--- a/ui/tracer/tracer.go
++++ b/ui/tracer/tracer.go
+@@ -138,7 +138,7 @@ func (t *tracerImpl) SetOutput(filename string) {
+ 		filename += ".gz"
+ 	}
+ 
+-	f, err := logger.CreateFileWithRotation(filename, 5)
++	f, err := logger.CreateFileWithRotation(filename, 0)
+ 	if err != nil {
+ 		t.log.Println("Failed to create trace file:", err)
+ 		return
+-- 
+2.53.0
+

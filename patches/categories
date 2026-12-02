@@ -21,22 +21,30 @@ bpf      system/netd
 bpf      system/security
 
 # WiFi on this tree: the legacy bcmdhd HIDL service restored in
-# hardware/lineage/interfaces, plus the upstream HIDL implementation that A15
-# removed from hardware/interfaces.
+# hardware/lineage/interfaces, the upstream HIDL implementation that A15
+# removed from hardware/interfaces, and the bcmdhd wifi_hal fixes that keep the
+# HAL alive when the framework calls it before wlan0 exists.
 wifi     hardware/lineage/interfaces
 wifi     hardware/interfaces
+wifi     hardware/broadcom/wlan
 
-# javaparser 3.25.10 upgrade is build tooling (Java 14+ syntax in
-# system_server), not a runtime feature.
+# Build tooling: the javaparser 3.25.10 upgrade (A15 system_server uses Java 14
+# syntax), the handheld_system product trimming, the target_files zip fix, and
+# the soong_ui logger change that stops trace/log rotation from exhausting the
+# host's file-removal quota mid-build.
+build    build/soong
+build    build/make
 build    external/javaparser
 build    frameworks/base
-build    build/make
 
-# Camera vendor parameter passthrough (mocha camera HAL custom keys).
-# Codec2 comes first: it lives under frameworks/av too, but it is a decoder
-# fix, not a camera one, and belongs in its own group.
-codec    frameworks/av/media/codec2
-camera   frameworks/av
+# frameworks/av is one source project, so camera HAL and Codec2 cannot be split
+# by prefix: 0001 is the mocha camera parameter passthrough, 0002 is the Codec2
+# YV12 plane geometry fix.
+av       frameworks/av
+
+# Software H.264 on this 32-bit build: the NEON decoder paths corrupt output
+# (rows 6-7 of every 16-row block), so the plain-C paths are selected instead.
+codec    external/libavc
 
 # FM radio: Android 15's audio policy refuses the 44.1 kHz stereo PCM16 record
 # configuration, so getMinBufferSize() returns -2 and FmService crashed in the
@@ -54,14 +62,6 @@ fm       packages/apps/FMRadio
 display  frameworks/native
 display  external/skia
 
-# WiFi on this tree: the legacy bcmdhd HIDL service restored in
-# hardware/lineage/interfaces, the upstream HIDL implementation that A15
-# removed from hardware/interfaces, and the bcmdhd wifi_hal fixes that keep the
-# HAL alive when the framework calls it before wlan0 exists.
-wifi     hardware/lineage/interfaces
-wifi     hardware/interfaces
-wifi     hardware/broadcom/wlan
-
 # Bluetooth: the GD stack aborts when the 3.10 kernel refuses SCHED_FIFO.
 bluetooth packages/modules/Bluetooth
 
@@ -75,11 +75,10 @@ runtime  external/boringssl
 # blocking endpoint I/O or the host never gets past "offline".
 usb      packages/modules/adb
 
-# Kernel: the eBPF backport turned struct sk_filter into a container but left
-# SK_RUN_FILTER() passing the container to BPF_PROG_RUN(), so every AF_PACKET
-# filter jumped to heap garbage (0xfffffffe Oops in dhd_rxf a few ms after WiFi
-# associated - DHCP's filter runs on the first received frame).
-kernel   kernel/xiaomi/mocha
+# Kernel changes are not carried here: kernel/xiaomi/mocha is its own project on
+# github.com/380583067/mocha-R21.8, so the commits live in that repository and a
+# repo sync already brings them in. The same holds for this device tree and for
+# the vendor blob repository.
 
 # lmkd reads /proc/zoneinfo for free-memory bookkeeping; on a 3.10 kernel there
 # is no "per-node stats" section so the parser skipped everything and never killed

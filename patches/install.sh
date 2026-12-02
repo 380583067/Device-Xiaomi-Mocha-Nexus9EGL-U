@@ -30,6 +30,18 @@ if ! "$SCRIPT_DIR/check.sh" "${preflight_args[@]}"; then
     exit 1
 fi
 
+if (( PL_DRY_RUN )); then
+    pending=0
+    for patch in "${PL_PATCHES[@]}"; do
+        pl_is_applied "$patch" && continue
+        printf 'WOULD APPLY %s\n' "$(pl_display "$patch")"
+        pending=$((pending + 1))
+    done
+    printf '\nDry run: %d of %d patch(es) would be applied. Nothing was changed.\n' \
+        "$pending" "${#PL_PATCHES[@]}"
+    exit 0
+fi
+
 applied=()
 install_failed=0
 
@@ -75,5 +87,6 @@ if (( install_failed != 0 )); then
     exit 1
 fi
 
-printf '\nPatch installation complete.\n'
+printf '\nPatch installation complete: %d applied, %d already present.\n' \
+    "${#applied[@]}" "$(( ${#PL_PATCHES[@]} - ${#applied[@]} ))"
 pl_rebuild_hint
