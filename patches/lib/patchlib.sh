@@ -36,7 +36,7 @@ usage: $(basename "$0") [--only <repo path>] [--category <name>] [--list] [--dry
   --only <repo path>  restrict the run to one source project,
                       e.g. --only frameworks/av
   --category <name>   restrict the run to one category from patches/categories,
-                      e.g. --category kernel   (see --list for all of them)
+                      e.g. --category display  (see --list for all of them)
   --list              print the series grouped by category, then exit
   --dry-run           report what would happen and change nothing
                       (check.sh is always dry; install/uninstall honour this)
