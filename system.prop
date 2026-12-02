@@ -210,3 +210,11 @@ ro.oem_unlock_supported=0
 # severity (android_fdsan_set_error_level_from_property): warn_once logs once and
 # stops aborting, so the old gralloc blob keeps working and SF stays alive.
 debug.fdsan=warn_once
+
+# [2026-12-02 memory tuning] perfetto/ftrace is a debugging facility: traced and
+# traced_probes stay resident for the whole uptime (~40 MB together on this
+# build) so that a trace can be captured on demand, and nothing the tablet does
+# for the user needs them. Turning the boot-time tracing service off frees that
+# memory and removes a wakeup source; `adb shell perfetto` and developer-options
+# tracing still work after `setprop persist.traced.enable 1` if ever needed.
+persist.traced.enable=0
