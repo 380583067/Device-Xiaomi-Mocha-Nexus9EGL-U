@@ -323,7 +323,6 @@ TARGET_LD_SHIM_LIBS := \
 #   camera/stub_libpowerservice_client.cpp  minimal PowerServiceClient
 #   camera/libbeautify_stub.cpp       replaces the vendor beautify library whose
 #                                     libFaceProc dependency has TEXTREL
-#   camera/camera_shim_test.cpp       diagnostic; all 345 undefined symbols resolve
 #
 # Measured result (on device, 2026-11):
 #   With all of the above, camera.vendor.tegra.so does dlopen (ALL OK) and

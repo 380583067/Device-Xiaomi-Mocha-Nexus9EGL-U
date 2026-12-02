@@ -152,7 +152,7 @@ LOCAL_PROPRIETARY_MODULE := false
 #
 # -z global sets DF_1_GLOBAL in DT_FLAGS_1: bionic only lets a library into the
 # process's global group (symbols visible to other libraries) when it carries that
-# flag. The camera_shim_test RTLD_GLOBAL dlopen check needs it as well.
+# flag, which is what the camera blob's own dlopen of this shim relies on.
 LOCAL_LDFLAGS := -Wl,--no-as-needed -Wl,-z,global
 include $(BUILD_SHARED_LIBRARY)
 
@@ -196,13 +196,3 @@ LOCAL_PROPRIETARY_MODULE := false
 # --gc-sections an anchor array keeps them alive.
 LOCAL_LDFLAGS := -Wl,--no-gc-sections
 include $(BUILD_SHARED_LIBRARY)
-
-# Diagnostic tool for the camera blob load chain (not installed, push it to /data/local/tmp by hand)
-include $(CLEAR_VARS)
-LOCAL_SRC_FILES := camera_shim_test.cpp
-LOCAL_SHARED_LIBRARIES := libdl liblog
-LOCAL_MODULE := camera_shim_test
-LOCAL_MODULE_TAGS := optional
-LOCAL_32_BIT_ONLY := true
-LOCAL_PROPRIETARY_MODULE := false
-include $(BUILD_EXECUTABLE)
