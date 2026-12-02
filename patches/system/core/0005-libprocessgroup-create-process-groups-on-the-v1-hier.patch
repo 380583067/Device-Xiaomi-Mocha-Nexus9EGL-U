@@ -1,0 +1,88 @@
+From 200d1eef5b476d2bf48b0ea52aaccc57fb2d5236 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Thu, 3 Dec 2026 00:50:42 +0800
+Subject: [PATCH] libprocessgroup: create process groups on the v1 hierarchy
+ when there is no cgroup2
+
+createProcessGroup() resolves the cgroup2 root through cgroups.json and passes
+whatever it gets to createProcessGroupInternal(). cgroups.json has to keep the
+cgroup2 entry because netd looks it up by name and exits when it is missing, but
+on a 3.10 kernel nothing is actually mounted at /sys/fs/cgroup: the name
+resolves, the directory is empty, the helper then tries to mkdir "/uid_<uid>" at
+the filesystem root and fails:
+
+  libprocessgroup: Failed to make and chown /uid_0: Read-only file system
+  init: createProcessGroup(0, 167) failed for service 'ueventd'
+
+Per-uid accounting, the freezer and lmkd's per-app targeting all do nothing in
+that state, while the v1 hierarchies the board does mount (/dev/cpuctl,
+/dev/cpuset, /dev/memcg) sit unused.
+
+Stat the resolved root and only use it when it really is a cgroup2 filesystem;
+otherwise fall back to the v1 "cpu" controller, which libprocessgroup can drive
+(it writes "tasks"/"cgroup.procs"). Controller activation is a cgroup2 concept,
+so it is skipped on the v1 path.
+
+Change-Id: I2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d
+---
+ libprocessgroup/processgroup.cpp | 29 +++++++++++++++++++++++++++--
+ 1 file changed, 27 insertions(+), 2 deletions(-)
+
+diff --git a/libprocessgroup/processgroup.cpp b/libprocessgroup/processgroup.cpp
+index 9522159..25bb5ae 100644
+--- a/libprocessgroup/processgroup.cpp
++++ b/libprocessgroup/processgroup.cpp
+@@ -20,6 +20,7 @@
+ #include <assert.h>
+ #include <dirent.h>
+ #include <errno.h>
++#include <sys/vfs.h>
+ #include <fcntl.h>
+ #include <inttypes.h>
+ #include <poll.h>
+@@ -49,6 +50,12 @@
+ #include <task_profiles.h>
+ 
+ using android::base::GetBoolProperty;
++// [mocha 2026-12-03] Defined here rather than pulled from <linux/magic.h>: this
++// file is also built for the host (glibc sysroot), which does not ship it.
++#ifndef CGROUP2_SUPER_MAGIC
++#define CGROUP2_SUPER_MAGIC 0x63677270
++#endif
++
+ using android::base::StringPrintf;
+ using android::base::WriteStringToFile;
+ 
+@@ -710,9 +717,27 @@ int createProcessGroup(uid_t uid, pid_t initialPid, bool memControl) {
+         }
+     }
+ 
++    // [mocha 2026-12-03] Only use the cgroup2 root when the kernel really mounted
++    // one. On a 3.10 kernel cgroups.json still names /sys/fs/cgroup (netd looks it
++    // up by name and would exit without it), but nothing is mounted there, so the
++    // path exists in the map and is unusable: createProcessGroupInternal() then
++    // tries to mkdir "/uid_<uid>" at the filesystem root and fails with EROFS,
++    // leaving every process in the root cgroup. Process groups work on the v1
++    // "cpu" hierarchy this board does mount (/dev/cpuctl), so prefer it whenever
++    // the cgroup2 root is not a real cgroup2 filesystem.
+     std::string cgroup;
+-    CgroupGetControllerPath(CGROUPV2_HIERARCHY_NAME, &cgroup);
+-    return createProcessGroupInternal(uid, initialPid, cgroup, true);
++    if (CgroupGetControllerPath(CGROUPV2_HIERARCHY_NAME, &cgroup) && !cgroup.empty()) {
++        struct statfs fs;
++        if (statfs(cgroup.c_str(), &fs) == 0 && fs.f_type == CGROUP2_SUPER_MAGIC) {
++            return createProcessGroupInternal(uid, initialPid, cgroup, true);
++        }
++    }
++    if (CgroupGetControllerPath("cpu", &cgroup) && !cgroup.empty()) {
++        // activate_controllers is a cgroup2-only concept.
++        return createProcessGroupInternal(uid, initialPid, cgroup, false);
++    }
++    LOG(ERROR) << "no usable cgroup hierarchy for process groups";
++    return -ENOENT;
+ }
+ 
+ static bool SetProcessGroupValue(pid_t tid, const std::string& attr_name, int64_t value) {
+-- 
+2.53.0
+
