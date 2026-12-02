@@ -70,6 +70,12 @@ fm       packages/apps/FMRadio
 display  frameworks/native
 display  external/skia
 
+# hardware/interfaces carries two unrelated things: the WiFi HIDL interface
+# definitions that A15 removed (wifi) and the Bluetooth audio HAL fixes for this
+# board (bluetooth). Named per patch so --list and --category keep them apart.
+bluetooth hardware/interfaces/0002-bt-audio-hold-the-SoC-awake-for-the-whole-A2DP-sessi.patch
+bluetooth hardware/interfaces/0003-bt-audio-give-the-A2DP-software-path-80-ms-of-buffer.patch
+
 # Bluetooth: the GD stack aborts when the 3.10 kernel refuses SCHED_FIFO, and
 # A2DP needs a wakelock of its own or the stream starves while the screen is off.
 bluetooth packages/modules/Bluetooth
