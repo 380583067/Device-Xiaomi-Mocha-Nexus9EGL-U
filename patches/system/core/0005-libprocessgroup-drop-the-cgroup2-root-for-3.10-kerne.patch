@@ -1,0 +1,57 @@
+From 50bd644a2c9b6f887fa4fd9885a18f671c4dfb92 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Wed, 2 Dec 2026 22:40:43 +0800
+Subject: [PATCH] libprocessgroup: drop the cgroup2 root for 3.10 kernels
+
+cgroups.json describes a cgroup2 root at /sys/fs/cgroup next to the v1
+hierarchies. This kernel is 3.10 and has no cgroup2 at all, but libprocessgroup
+prefers the v2 controller when the description contains one, so every
+ProcessGroup creation tried the v2 path first and failed:
+
+  libprocessgroup: Failed to make and chown /sys/fs/cgroup/uid_1019: No such file
+  init: createProcessGroup(1019, 242) failed for service 'drm': No such file
+
+The result was invisible but expensive: no process ever landed in a group, so
+per-uid accounting, the freezer and lmkd's per-app targeting did nothing, and
+the v1 hierarchies this board does mount (/dev/cpuctl, /dev/cpuset, /dev/memcg)
+sat unused.
+
+Keep only the v1 entries (libprocessgroup still has the v1 code path - it
+writes "tasks" instead of "cgroup.threads") and mark the hierarchies this board
+does not mount as optional.
+
+Change-Id: I6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a
+---
+ libprocessgroup/profiles/cgroups.json | 17 +++--------------
+ 1 file changed, 3 insertions(+), 14 deletions(-)
+
+diff --git a/libprocessgroup/profiles/cgroups.json b/libprocessgroup/profiles/cgroups.json
+index e7d0df0..28f55d0 100644
+--- a/libprocessgroup/profiles/cgroups.json
++++ b/libprocessgroup/profiles/cgroups.json
+@@ -42,19 +42,8 @@
+       "Path": "/dev/freezer",
+       "Mode": "0755",
+       "UID": "system",
+-      "GID": "system"
++      "GID": "system",
++      "Optional": true
+     }
+-  ],
+-  "Cgroups2": {
+-    "Path": "/sys/fs/cgroup",
+-    "Mode": "0775",
+-    "UID": "system",
+-    "GID": "system",
+-    "Controllers": [
+-      {
+-        "Controller": "freezer",
+-        "Path": "."
+-      }
+-    ]
+-  }
++  ]
+ }
+-- 
+2.53.0
+
