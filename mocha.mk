@@ -505,6 +505,12 @@ DEVICE_PACKAGE_OVERLAYS += \
 # transition-mode APs. See rro_overlays/WifiSaeCompatOverlay for details.
 PRODUCT_PACKAGES += WifiSaeCompatOverlay
 
+# Software-PNO fallback: the legacy HAL/firmware have no offloaded PNO, so
+# enable the framework's software PNO to keep scanning while the screen is
+# off and WiFi is disconnected (without it, lost networks never reconnect).
+# See rro_overlays/WifiSwPnoOverlay for details.
+PRODUCT_PACKAGES += WifiSwPnoOverlay
+
 # Partitions
 $(call inherit-product, $(SRC_TARGET_DIR)/product/non_ab_device.mk)
 

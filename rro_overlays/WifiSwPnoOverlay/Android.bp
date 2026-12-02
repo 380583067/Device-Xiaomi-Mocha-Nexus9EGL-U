@@ -1,0 +1,7 @@
+runtime_resource_overlay {
+    name: "WifiSwPnoOverlay",
+    manifest: "AndroidManifest.xml",
+    resource_dirs: ["res"],
+    sdk_version: "current",
+    vendor: true,
+}

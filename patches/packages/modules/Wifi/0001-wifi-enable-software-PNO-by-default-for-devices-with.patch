@@ -1,0 +1,48 @@
+From 2ed3de7602b339c0cf977f70364824139a8a7351 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Wed, 2 Dec 2026 13:18:52 +0800
+Subject: [PATCH] wifi: enable software PNO by default for devices without
+ offload
+
+The software-PNO fallback in WifiScanningServiceImpl keeps periodic scans
+alive when the screen is off and WiFi is disconnected, but it is gated on
+two flags: config_wifiSwPnoEnabled and DeviceConfig
+software_pno_enabled, whose default is false. On devices where the HAL
+advertises no GSCAN/offloaded PNO (mocha: restored HIDL 1.0 legacy HAL on
+a 2014-era bcmdhd firmware), both gates close and the connectivity
+manager stops scanning entirely while disconnected - a lost network stays
+lost until the user touches the device, and dumpsys wifi reports
+numPnoScanAttempts=0.
+
+Flip the DeviceConfig default to true so the fallback is available
+unless a device actively opts out. Devices with hardware PNO are
+unaffected: the hardware path is still preferred when
+mScannerImplsTracker.isHwPnoSupported() reports true.
+
+Change-Id: I515a379d20f555b8b2b8c36662e196319e0db75c
+---
+ .../java/com/android/server/wifi/DeviceConfigFacade.java   | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/service/java/com/android/server/wifi/DeviceConfigFacade.java b/service/java/com/android/server/wifi/DeviceConfigFacade.java
+index 3b777b6..01ce8cb 100644
+--- a/service/java/com/android/server/wifi/DeviceConfigFacade.java
++++ b/service/java/com/android/server/wifi/DeviceConfigFacade.java
+@@ -429,8 +429,13 @@ public class DeviceConfigFacade {
+                 "application_qos_policy_api_enabled", true);
+         mAdjustPollRssiIntervalEnabled =
+                 DeviceConfig.getBoolean(NAMESPACE, "adjust_poll_rssi_interval_enabled", false);
++        // mocha: the legacy HIDL 1.0 HAL + 2014-era bcmdhd firmware have no
++        // GSCAN/offloaded PNO, so software PNO is the only path that keeps
++        // periodic scans alive while the screen is off and WiFi is
++        // disconnected. Without it a lost network stays lost until the user
++        // touches the device. Flip the default to enable it.
+         mSoftwarePnoEnabled = DeviceConfig.getBoolean(NAMESPACE,
+-                "software_pno_enabled", false);
++                "software_pno_enabled", true);
+         mIncludePasspointSsidsInPnoScans = DeviceConfig.getBoolean(NAMESPACE,
+                 "include_passpoint_ssids_in_pno_scans", true);
+         mHandleRssiOrganicKernelFailuresEnabled = DeviceConfig.getBoolean(NAMESPACE,
+-- 
+2.53.0
+

@@ -1,0 +1,16 @@
+<resources>
+    <!-- mocha's WiFi stack runs on the restored HIDL 1.0 legacy HAL against a
+         2014-era bcmdhd firmware: neither reports GSCAN/offloaded-PNO support,
+         so WifiScanningServiceImpl.classifyScanParams answered
+         "PNO is not available" for every PNO request and the connectivity
+         manager never scanned while disconnected - a lost network stayed lost
+         until the user touched the device (dumpsys showed
+         numPnoScanAttempts=0, config_wifiSwPnoEnabled=false,
+         DeviceConfig software_pno_enabled=false).
+
+         Enable the framework's software-PNO fallback: when the screen is off
+         and WiFi is disconnected it keeps running plain periodic scans with
+         exponential backoff instead of relying on firmware offload. This is
+         the stock behaviour of every pre-GSCAN device. -->
+    <bool translatable="false" name="config_wifiSwPnoEnabled">true</bool>
+</resources>
