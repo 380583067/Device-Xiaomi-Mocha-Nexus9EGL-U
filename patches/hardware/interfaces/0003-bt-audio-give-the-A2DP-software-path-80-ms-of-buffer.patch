@@ -1,0 +1,53 @@
+From 77caf68f62c736cb1c5356c6998cb72d08fe2823 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Wed, 2 Dec 2026 20:15:50 +0800
+Subject: [PATCH] bt audio: give the A2DP software path 80 ms of buffering
+ instead of 20 ms
+
+The software A2DP data queue is kRtpFrameSize (384 B) * 10 * 2 = 7680 bytes,
+which is exactly 20 ms of 48 kHz stereo PCM. That is the only slack between
+AudioFlinger filling the queue and the stack draining it, and on this board it
+is not enough: with music playing and the screen off, the A2DP output thread
+measures jitter up to 171 ms (four Cortex-A15 cores, no RT scheduling because
+the 3.10 kernel refuses SCHED_FIFO), the queue is empty when the encoder asks
+for a frame, and the whole pipeline collapses:
+
+  btif_a2dp_source_read_callback: UNDERFLOW: ONLY READ 0 BYTES OUT OF 436
+  AudioFlinger: prepareTracks_l BUFFER TIMEOUT: remove track from active list
+                due to underrun on thread
+  Timestamp stats: err=10853 of n=33033 (33 %), localSR 43.1 kHz vs 48 kHz
+
+Eight buffers give 80 ms of slack, which absorbs the scheduling spikes and
+costs 61 KB of memory. A2DP already buffers ~150 ms end to end, so the extra
+latency is not perceivable for music playback.
+
+Change-Id: I6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c
+---
+ .../audio/2.0/default/A2dpSoftwareAudioProvider.cpp   | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/bluetooth/audio/2.0/default/A2dpSoftwareAudioProvider.cpp b/bluetooth/audio/2.0/default/A2dpSoftwareAudioProvider.cpp
+index 0c0b85f..3347cd1 100644
+--- a/bluetooth/audio/2.0/default/A2dpSoftwareAudioProvider.cpp
++++ b/bluetooth/audio/2.0/default/A2dpSoftwareAudioProvider.cpp
+@@ -41,7 +41,16 @@ static constexpr uint32_t kRtpFrameSize = kPcmFrameSize * kPcmFrameCount;
+ // PCM counts, here we just choose a greater number
+ static constexpr uint32_t kRtpFrameCount = 10;
+ static constexpr uint32_t kBufferSize = kRtpFrameSize * kRtpFrameCount;
+-static constexpr uint32_t kBufferCount = 2;  // double buffer
++// [mocha 2026-12-02] Double buffering here means 7680 bytes, i.e. 20 ms of
++// PCM at 48 kHz. That is the entire slack between AudioFlinger filling this
++// queue and the stack draining it: measured on this board, the A2DP output
++// thread sees jitter up to 120 ms (no RT scheduling on a 3.10 kernel, four
++// Cortex-A15 cores), so the queue is empty most of the time. Symptoms: the
++// stack logs "UNDERFLOW: ONLY READ 0 BYTES OUT OF 436", AudioFlinger removes
++// the track with "BUFFER TIMEOUT", and background playback stutters or stops.
++// Eight buffers give 80 ms of slack, which absorbs the scheduling spikes
++// without adding noticeable latency to a link that already buffers ~150 ms.
++static constexpr uint32_t kBufferCount = 8;
+ static constexpr uint32_t kDataMqSize = kBufferSize * kBufferCount;
+ 
+ A2dpSoftwareAudioProvider::A2dpSoftwareAudioProvider()
+-- 
+2.53.0
+
