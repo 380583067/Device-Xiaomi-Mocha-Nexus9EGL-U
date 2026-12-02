@@ -39,6 +39,21 @@ LOCAL_PATH := $(call my-dir)
 # in vendor soundfx .so files and keep working; only the app UI goes away.
 # pm disable-user does not hold - AudioService re-binds it on the next audio
 # session, so it must leave the image. [2026-12-01 memory tuning]
+#
+# [2026-12-02 memory tuning] Three more residents that this tablet never uses:
+#
+# Seedvault (com.stevesoltys.seedvault): the LineageOS backup client. It keeps a
+# ~66 MB process alive for scheduled backups that need somewhere to write on a
+# device whose whole userdata is 7.6 GB. Measured as the 12th largest resident
+# in `dumpsys meminfo`; dropping it also removes its boot receiver and job.
+#
+# PrintSpooler (com.android.printspooler): no printer service is reachable and
+# the device has no USB host printing path that works with this kernel's gadget
+# stack; the spooler is ~30 MB when it starts on the first print intent.
+#
+# DynamicSystemInstallationService (com.android.dynsystem): DSU installs an
+# image into an unused dynamic partition, and this board has no dynamic
+# partitions at all (GPT with fixed APP/UDA/CAC). ~20 MB when resident.
 include $(CLEAR_VARS)
 LOCAL_MODULE := RemovePackages
 LOCAL_MODULE_CLASS := APPS
@@ -46,7 +61,10 @@ LOCAL_MODULE_TAGS := optional
 LOCAL_OVERRIDES_PACKAGES := \
     TeleService \
     SecureElement \
-    AudioFX
+    AudioFX \
+    Seedvault \
+    PrintSpooler \
+    DynamicSystemInstallationService
 LOCAL_UNINSTALLABLE_MODULE := true
 LOCAL_CERTIFICATE := PRESIGNED
 LOCAL_SRC_FILES := /dev/null
