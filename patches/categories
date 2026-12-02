@@ -27,6 +27,7 @@ bpf      system/security
 wifi     hardware/lineage/interfaces
 wifi     hardware/interfaces
 wifi     hardware/broadcom/wlan
+wifi     packages/modules/Wifi
 
 # Build tooling: the javaparser 3.25.10 upgrade (A15 system_server uses Java 14
 # syntax), the handheld_system product trimming, the target_files zip fix, and
