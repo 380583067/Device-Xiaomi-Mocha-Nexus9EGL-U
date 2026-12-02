@@ -1,0 +1,37 @@
+From 80ce4a5737f2c800a30c5c64ee02e03159824f9d Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Wed, 2 Dec 2026 22:05:01 +0800
+Subject: [PATCH] products: do not force the perfetto tracing service on
+
+base_system.mk sets persist.traced.enable=1 for every product, which keeps
+traced and traced_probes resident for the whole uptime (~40 MB together on a
+2 GB board) so that a trace can be captured on demand. Nothing in the shipping
+UX traces, and a device that needs tracing can still set the property.
+
+Leave the decision to the device: mocha sets it to 0 in system.prop.
+
+Change-Id: I4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e
+---
+ target/product/base_system.mk | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/target/product/base_system.mk b/target/product/base_system.mk
+index d4911b6..6adca86 100644
+--- a/target/product/base_system.mk
++++ b/target/product/base_system.mk
+@@ -493,7 +493,11 @@ PRODUCT_PACKAGES += init.zygote32.rc
+ PRODUCT_VENDOR_PROPERTIES += ro.zygote?=zygote32
+ 
+ PRODUCT_SYSTEM_PROPERTIES += debug.atrace.tags.enableflags=0
+-PRODUCT_SYSTEM_PROPERTIES += persist.traced.enable=1
++# [mocha 2026-12-02] Do not force the perfetto tracing service on. traced and
++# traced_probes then stay resident for the whole uptime (~40 MB together on a
++# 2 GB board) to have a trace ready on demand, which nothing in the shipping UX
++# needs. The device tree sets persist.traced.enable=0; tracing still works after
++# `setprop persist.traced.enable 1`.
+ PRODUCT_SYSTEM_PROPERTIES += ro.surface_flinger.game_default_frame_rate_override=60
+ 
+ # Include kernel configs.
+-- 
+2.53.0
+
