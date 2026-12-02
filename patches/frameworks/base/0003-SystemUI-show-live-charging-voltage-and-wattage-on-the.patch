@@ -1,0 +1,150 @@
+From 93f19917e86e2c68bb19088b85e2ae6ff62d32a7 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Wed, 2 Dec 2026 12:27:24 +0800
+Subject: [PATCH] SystemUI: show live charging voltage and wattage on the lock
+ screen
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The mocha health HAL never reports maxChargingCurrent/maxChargingVoltage,
+so KeyguardIndicationController kept mChargingWattage at 0 and the
+keyguard classified every charger as CHARGING_UNKNOWN, with no numbers
+on the lock screen.
+
+Sample voltage_now/current_now from the bq2419x fuel gauge sysfs nodes
+instead (world-readable, labelled sysfs_batteryinfo):
+
+  - append the live voltage and power to the lock screen battery
+    indication, e.g. "4.08V · 1.1W" (mW below 1 W);
+  - when the HAL wattage is absent, feed the measured battery-side power
+    into the fast/slow classification, so a PC USB port (SDP) reads as
+    "charging slowly" while QC2/DCP wall chargers read as "charging
+    fast".
+
+The samples are taken on the KeyguardUpdateMonitor callback thread and
+stored in volatile fields; they refresh with every ACTION_BATTERY_CHANGED.
+
+Change-Id: Id5a761de8fdcb2ef58a28dfa0ff43d70805829f6
+---
+ .../KeyguardIndicationController.java         | 76 +++++++++++++++++++
+ 1 file changed, 76 insertions(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java b/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
+index 4bac6d5c1..6549dc1cc 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
+@@ -123,7 +123,11 @@ import com.android.systemui.util.wakelock.SettableWakeLock;
+ import com.android.systemui.util.wakelock.WakeLock;
+ 
+ import java.io.PrintWriter;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.nio.file.Paths;
+ import java.text.NumberFormat;
++import java.util.Locale;
+ import java.util.Set;
+ import java.util.function.Consumer;
+ 
+@@ -220,6 +224,15 @@ public class KeyguardIndicationController {
+     private int mBatteryLevel = -1;
+     private boolean mBatteryPresent = true;
+     protected long mChargingTimeRemaining;
++    // [charging telemetry 2026-12-02] Live measurements from the bq2419x fuel
++    // gauge (sysfs). The health HAL on this device never reports
++    // maxChargingCurrent/Voltage, so mChargingWattage would stay 0 and the
++    // lock screen could never classify fast charging nor show real numbers.
++    // voltage_now is in microvolts, current_now in microamps (negative while
++    // charging), and the derived wattage in microwatts.
++    private volatile long mLiveChargingVoltageUv;
++    private volatile long mLiveChargingCurrentUa;
++    private volatile long mLiveChargingWattageUw;
+     private Pair<String, BiometricSourceType> mBiometricErrorMessageToShowOnScreenOn;
+     private Set<Integer> mCoExFaceAcquisitionMsgIdsToShow;
+     private final FaceHelpMessageDeferral mFaceAcquiredMessageDeferral;
+@@ -612,12 +625,54 @@ public class KeyguardIndicationController {
+         });
+     }
+ 
++    // [charging telemetry 2026-12-02] Reads one integer node from the kernel
++    // battery driver. Returns -1 when the node is missing or unreadable so
++    // callers can fall back to the health HAL values.
++    private static long readBatterySysfsNode(String node) {
++        try {
++            Path path = Paths.get("/sys/class/power_supply/battery", node);
++            return Long.parseLong(Files.readAllLines(path).get(0).trim());
++        } catch (RuntimeException | java.io.IOException e) {
++            return -1;
++        }
++    }
++
++    /** Samples the live charging voltage/current into the telemetry fields. */
++    private void refreshLiveChargingTelemetry() {
++        if (!mPowerPluggedIn) {
++            mLiveChargingVoltageUv = -1;
++            mLiveChargingCurrentUa = -1;
++            mLiveChargingWattageUw = -1;
++            return;
++        }
++        mLiveChargingVoltageUv = readBatterySysfsNode("voltage_now");
++        mLiveChargingCurrentUa = readBatterySysfsNode("current_now");
++        if (mLiveChargingVoltageUv > 0 && mLiveChargingCurrentUa != 0) {
++            // uV * uA = pW; the fuel gauge reports charging as negative
++            // current on this device, hence the absolute value.
++            mLiveChargingWattageUw =
++                    Math.abs(mLiveChargingVoltageUv * mLiveChargingCurrentUa) / 1_000_000;
++        } else {
++            mLiveChargingWattageUw = -1;
++        }
++    }
++
+     private void updateLockScreenBatteryMsg(boolean animate) {
+         if (mBatteryPresent && (mPowerPluggedIn || mEnableBatteryDefender)) {
+             String powerIndication = computePowerIndication();
+             if (DEBUG_CHARGING_SPEED) {
+                 powerIndication += ",  " + (mChargingWattage / 1000) + " mW";
+             }
++            if (mLiveChargingVoltageUv > 0 && mLiveChargingWattageUw > 0) {
++                powerIndication += String.format(Locale.getDefault(),
++                        " · %.2fV · %s",
++                        mLiveChargingVoltageUv / 1_000_000.0,
++                        mLiveChargingWattageUw >= 1_000_000
++                                ? String.format(Locale.getDefault(), "%.1fW",
++                                        mLiveChargingWattageUw / 1_000_000.0)
++                                : String.format(Locale.getDefault(), "%dmW",
++                                        mLiveChargingWattageUw / 1000));
++            }
+ 
+             mKeyguardLogger.logUpdateBatteryIndication(powerIndication, mPowerPluggedIn);
+             mRotateTextViewController.updateIndication(
+@@ -1281,6 +1336,27 @@ public class KeyguardIndicationController {
+             mChargingSpeed = status.getChargingSpeed(mContext);
+             mBatteryLevel = status.level;
+             mBatteryPresent = status.present;
++            refreshLiveChargingTelemetry();
++            if (mChargingWattage <= 0 && mLiveChargingWattageUw > 0) {
++                // The health HAL on this device does not report charger
++                // capability, so mChargingWattage stays 0 and every charger
++                // would be classified CHARGING_UNKNOWN. Feed the measured
++                // battery-side power in so the lock screen can tell fast
++                // (QC2/DCP wall chargers) from slow (PC USB ports) charging.
++                mChargingWattage = (int) Math.min(mLiveChargingWattageUw,
++                        Integer.MAX_VALUE);
++                final int slowThreshold = mContext.getResources().getInteger(
++                        com.android.settingslib.R.integer.config_chargingSlowlyThreshold);
++                final int fastThreshold = mContext.getResources().getInteger(
++                        com.android.settingslib.R.integer.config_chargingFastThreshold);
++                if (mChargingWattage < slowThreshold) {
++                    mChargingSpeed = BatteryStatus.CHARGING_SLOWLY;
++                } else if (mChargingWattage > fastThreshold) {
++                    mChargingSpeed = BatteryStatus.CHARGING_FAST;
++                } else {
++                    mChargingSpeed = BatteryStatus.CHARGING_REGULAR;
++                }
++            }
+             mBatteryDefender = isBatteryDefender(status);
+             // when the battery is overheated, device doesn't charge so only guard on pluggedIn:
+             mEnableBatteryDefender = mBatteryDefender && status.isPluggedIn();
+-- 
+2.53.0
+

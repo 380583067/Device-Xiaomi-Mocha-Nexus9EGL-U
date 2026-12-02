@@ -58,3 +58,8 @@ allow platform_app tegra_throughput_device:chr_file rw_file_perms;
 # [enforcing bring-up 2026-11-26] SystemUI's NV GL stack reads the SoC id
 # (tegra_chip_id) like every other app (see priv_app.te).
 allow platform_app sysfs_tegra_info:file r_file_perms;
+
+# [charging telemetry 2026-12-02] The keyguard charging indication reads the
+# live voltage/current from the bq2419x fuel gauge nodes (voltage_now,
+# current_now) so the lock screen can show volts and watts.
+r_dir_file(platform_app, sysfs_batteryinfo)
