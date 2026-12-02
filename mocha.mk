@@ -769,16 +769,17 @@ PRODUCT_BROKEN_VERIFY_USES_LIBRARIES := true
 PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI
 
 # [2026-11-30 unattended-debug] headless operation: nobody is at the tablet to
-# tap "Allow USB debugging", so adbd must not demand authorisation. Combined
-# with persist.sys.usb.config=adb,mtp (lineage_mocha.mk) and
-# persist.service.adb.enable=1 (system.prop) this makes adb usable from the
-# first boot after a flash, without touching the device.
-# Gated on the build variant: a user build keeps ro.adb.secure=1 and relies on
-# the host key pre-seeded into /data/misc/adb/adb_keys.
-ifneq ($(TARGET_BUILD_VARIANT),user)
-PRODUCT_SYSTEM_PROPERTIES += \
-    ro.adb.secure=0
-endif
+# tap "Allow USB debugging", so adbd must not demand authorisation.
+#
+# ro.adb.secure itself is *not* set here: WITH_ADB_INSECURE (lineage_mocha.mk,
+# non-user variants only) makes vendor/lineage/config/common.mk write it, and a
+# second assignment from this file lands in build.prop twice - post_process_props
+# only tolerates the duplicate while both values are identical.
+#
+# The rest of the "adb works after a flash without touching the device" story:
+#   persist.sys.usb.config=adb,mtp  lineage_mocha.mk
+#   persist.service.adb.enable=1    system.prop
+#   ro.debuggable=1                 userdebug build variant
 
 # [2026-12-02 cleanup] The 15-minute "bootwatch" fuse (a headless bring-up aid
 # that rebooted to TWRP once its heartbeat file went stale) has been removed

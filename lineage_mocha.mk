@@ -49,11 +49,18 @@ $(call inherit-product-if-exists, vendor/xiaomi-firmware/mocha/firmware.mk)
 # LOCAL_OVERRIDES_PACKAGES (main.mk:1217 module-overrides, declared by another
 # installed module), which is less obvious than fixing the source, hence the patch.
 
-# mocha: adb debugging must be available from first boot (no USB toggle
-# needed when the device is used headless / during porting)
+# mocha: adb debugging must be available from first boot, without anybody
+# tapping the USB preference toggles (the tablet is usually headless). Both the
+# gadget function set and the authorisation check live here:
+#   persist.sys.usb.config  adb is part of the default function set, so adbd
+#                           starts as soon as the gadget is enumerated
+#   ro.adb.secure=0         no authorisation prompt - written by
+#                           vendor/lineage/config/common.mk from
+#                           WITH_ADB_INSECURE above (non-user variants only)
+# ro.debuggable=1 comes with the userdebug variant, which is what this tree is
+# built as; on a user build adb root stays unavailable by design.
 PRODUCT_PROPERTY_OVERRIDES += \
-    persist.sys.usb.config=adb,mtp \
-    ro.adb.secure=0
+    persist.sys.usb.config=adb,mtp
 
 # mocha 22.2: libbt-vendor is a Soong-only module (hardware/broadcom/libbt/
 # Android.bp) invisible to the kati-side EPPE check. Use the official
