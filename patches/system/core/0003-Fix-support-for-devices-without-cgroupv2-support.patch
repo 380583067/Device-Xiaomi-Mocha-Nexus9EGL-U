@@ -1,7 +1,7 @@
-From 641ea436ca4a123592e67d5c66be191ce6d46775 Mon Sep 17 00:00:00 2001
+From c44b17f49a9683f3a8ddfd4853856da80c13f51a Mon Sep 17 00:00:00 2001
 From: Pierre-Hugues Husson <phh@phh.me>
 Date: Wed, 26 Oct 2022 17:59:11 -0400
-Subject: [PATCH 3/3] Fix support for devices without cgroupv2 support
+Subject: [PATCH] Fix support for devices without cgroupv2 support
 
 This is technically a revert of 1bd1746447.
 The warning inside the commit doesn't really apply to us, because the
@@ -12,7 +12,7 @@ devices without cgroupv2 simply won't freeze processes at all
  1 file changed, 3 insertions(+)
 
 diff --git a/init/service.cpp b/init/service.cpp
-index 102423a65..a2600d8a2 100644
+index 102423a..a2600d8 100644
 --- a/init/service.cpp
 +++ b/init/service.cpp
 @@ -719,12 +719,15 @@ Result<void> Service::Start() {
@@ -31,6 +31,3 @@ index 102423a65..a2600d8a2 100644
          }
  
          // When the blkio controller is mounted in the v1 hierarchy, NormalIoPriority is
--- 
-2.51.0
-

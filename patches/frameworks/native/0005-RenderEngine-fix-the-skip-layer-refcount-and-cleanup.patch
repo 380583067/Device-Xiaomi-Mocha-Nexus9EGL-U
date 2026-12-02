@@ -1,8 +1,7 @@
 From b9ec715533e209170b042a0921b959c50601931d Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
 Date: Sun, 29 Nov 2026 22:25:33 +0800
-Subject: [PATCH 05/12] RenderEngine: fix the skip-layer refcount and cleanup
- crash
+Subject: [PATCH] RenderEngine: fix the skip-layer refcount and cleanup crash
 
 Follow-up to the skip-layer degradation: AutoBackendTexture::makeImage
 took its usage-count ref unconditionally, but with a failed SkImage

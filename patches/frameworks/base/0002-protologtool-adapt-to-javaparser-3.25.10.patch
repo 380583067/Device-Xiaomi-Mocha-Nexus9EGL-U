@@ -89,6 +89,3 @@ index c478f5844..8017de355 100644
          inlinePrinter = PrettyPrinter(config)
      }
  
--- 
-2.53.0
-

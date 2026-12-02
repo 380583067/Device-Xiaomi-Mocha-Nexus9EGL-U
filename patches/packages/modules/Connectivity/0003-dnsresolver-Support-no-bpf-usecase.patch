@@ -1,14 +1,14 @@
-From d02ba8d8b697b5c3f332ac301e452e6841cd9a66 Mon Sep 17 00:00:00 2001
+From b86da3a0572b3dc1e9e3920a7ed5c57917d452b9 Mon Sep 17 00:00:00 2001
 From: z3DD3r <z3dd3r@gmail.com>
 Date: Tue, 16 Apr 2024 12:36:46 +0300
-Subject: [PATCH 04/14] dnsresolver: Support no-bpf usecase
+Subject: [PATCH] dnsresolver: Support no-bpf usecase
 
 ---
  bpf/dns_helper/DnsBpfHelper.cpp | 22 +++++++++++++++++-----
  1 file changed, 17 insertions(+), 5 deletions(-)
 
 diff --git a/bpf/dns_helper/DnsBpfHelper.cpp b/bpf/dns_helper/DnsBpfHelper.cpp
-index 0719ade395..34eb272d5c 100644
+index 0719ade..34eb272 100644
 --- a/bpf/dns_helper/DnsBpfHelper.cpp
 +++ b/bpf/dns_helper/DnsBpfHelper.cpp
 @@ -38,9 +38,19 @@ base::Result<void> DnsBpfHelper::init() {
@@ -50,6 +50,3 @@ index 0719ade395..34eb272d5c 100644
  
    auto value = mUidOwnerMap.readValue(uid);
    uint32_t uidRules = value.ok() ? value.value().rule : 0;
--- 
-2.51.0
-

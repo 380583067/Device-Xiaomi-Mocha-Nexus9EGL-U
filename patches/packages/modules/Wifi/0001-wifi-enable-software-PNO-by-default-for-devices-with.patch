@@ -43,6 +43,3 @@ index 3b777b6..01ce8cb 100644
          mIncludePasspointSsidsInPnoScans = DeviceConfig.getBoolean(NAMESPACE,
                  "include_passpoint_ssids_in_pno_scans", true);
          mHandleRssiOrganicKernelFailuresEnabled = DeviceConfig.getBoolean(NAMESPACE,
--- 
-2.53.0
-

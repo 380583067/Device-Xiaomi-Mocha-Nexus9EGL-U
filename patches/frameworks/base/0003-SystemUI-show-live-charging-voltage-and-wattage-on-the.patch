@@ -145,6 +145,3 @@ index 4bac6d5c1..6549dc1cc 100644
              mBatteryDefender = isBatteryDefender(status);
              // when the battery is overheated, device doesn't charge so only guard on pluggedIn:
              mEnableBatteryDefender = mBatteryDefender && status.isPluggedIn();
--- 
-2.53.0
-

@@ -29,6 +29,3 @@ index 8357fdf..7c1a112 100644
 +# decompressed capex fails (apexd "DM_TABLE_LOAD failed") and boot dies with
 +# CANNOT LINK (zygote/netd). Ship uncompressed APEXes, same as the A14 tree.
 +PRODUCT_COMPRESSED_APEX := false
--- 
-2.53.0
-

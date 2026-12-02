@@ -1,7 +1,7 @@
 From d6fa39b56062f2ec00edd292b33d36df48c9df60 Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
 Date: Tue, 1 Dec 2026 16:56:43 +0800
-Subject: [PATCH 2/2] libavc: decoder -O1 discriminator (temp)
+Subject: [PATCH] libavc: decoder -O1 discriminator (temp)
 
 Change-Id: I9bcfe04519ccdbccf2c220920156cc0b5d09c9b4
 ---
@@ -23,6 +23,3 @@ index 60010da..91e39e0 100644
              ],
          },
  
--- 
-2.53.0
-

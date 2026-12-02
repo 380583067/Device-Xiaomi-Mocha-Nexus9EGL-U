@@ -1,8 +1,8 @@
-From 25fe2f89a5234c35f3eb0d3c2a892aa61e597181 Mon Sep 17 00:00:00 2001
+From 3d7762c1902b92f02a537a4882aa978f93bf9ad7 Mon Sep 17 00:00:00 2001
 From: Dominggoes Isakh <drjisakh@gmail.com>
 Date: Fri, 14 Feb 2025 16:50:24 -0500
-Subject: [PATCH 14/14] NetworkStatsService: Return empty NetworkStats for
- BPF-less devices
+Subject: [PATCH] NetworkStatsService: Return empty NetworkStats for BPF-less
+ devices
 
 Change-Id: I147527c3fc3a5b7b0a988716d231188058b7af70
 ---
@@ -10,7 +10,7 @@ Change-Id: I147527c3fc3a5b7b0a988716d231188058b7af70
  1 file changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/service-t/src/com/android/server/net/NetworkStatsService.java b/service-t/src/com/android/server/net/NetworkStatsService.java
-index 01ba86cb35..ccc62ee009 100644
+index 01ba86c..ccc62ee 100644
 --- a/service-t/src/com/android/server/net/NetworkStatsService.java
 +++ b/service-t/src/com/android/server/net/NetworkStatsService.java
 @@ -3383,7 +3383,8 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
@@ -33,6 +33,3 @@ index 01ba86cb35..ccc62ee009 100644
          }
      }
  
--- 
-2.51.0
-

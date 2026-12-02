@@ -197,6 +197,3 @@ index bd881c7..06264fc 100644
      std::promise<void> destruction_notifier_;
      std::once_flag error_flag_;
  
--- 
-2.53.0
-

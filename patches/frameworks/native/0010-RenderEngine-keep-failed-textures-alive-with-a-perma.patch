@@ -1,8 +1,7 @@
 From df55ef20ec6df8199471a58b667b5ebf6efee49f Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
 Date: Mon, 30 Nov 2026 11:52:15 +0800
-Subject: [PATCH 10/12] RenderEngine: keep failed textures alive with a
- permanent ref
+Subject: [PATCH] RenderEngine: keep failed textures alive with a permanent ref
 
 Follow-up to the failed-texture cache: a failed texture never gets a
 SkImage, so nothing ever counteracted its usage count - the first

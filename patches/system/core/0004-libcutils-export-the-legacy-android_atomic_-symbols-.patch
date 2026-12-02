@@ -61,6 +61,3 @@ index 0000000..2ba5531
 + */
 +#define ANDROID_ATOMIC_INLINE
 +#include <cutils/atomic.h>
--- 
-2.53.0
-

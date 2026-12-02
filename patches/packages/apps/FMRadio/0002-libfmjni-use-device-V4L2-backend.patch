@@ -1,3 +1,20 @@
+From 1330abe3e687f7352bd3b88276d2dd6f3373640b Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Tue, 1 Dec 2026 19:08:23 +0800
+Subject: [PATCH] libfmjni: add bcm vendor branch selecting device V4L2 JNI
+ sources
+
+On mocha (BCM4354) FM is V4L2-only (/dev/radio0); the default Broadcom
+fm_lib opens /dev/fm which does not exist. Add a 'bcm' soong config branch
+that builds the device's V4L2 JNI sources with LIBRARY_PATH=/system/lib/.
+
+Mirrored as device/xiaomi/mocha/patches/packages/apps/FMRadio/0002.
+
+Change-Id: Ib22f02573c3524561f19f0b89ca76d8996c14873
+---
+ jni/fmr/Android.bp | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
 diff --git a/jni/fmr/Android.bp b/jni/fmr/Android.bp
 index 07bb401..8a5f334 100644
 --- a/jni/fmr/Android.bp

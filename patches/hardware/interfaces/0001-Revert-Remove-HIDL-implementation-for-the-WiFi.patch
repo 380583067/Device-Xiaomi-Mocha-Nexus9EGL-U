@@ -1,4 +1,4 @@
-From b6a11576d687aee7f7ca481259ed4d4e0147f479 Mon Sep 17 00:00:00 2001
+From b09b09bf6db6bb639259631fcf0d98c21ec86db8 Mon Sep 17 00:00:00 2001
 From: Gabriel Biren <gbiren@google.com>
 Date: Wed, 3 Apr 2024 21:00:51 +0000
 Subject: [PATCH] Revert "Remove HIDL implementation for the WiFi"
@@ -169,7 +169,7 @@ This reverts commit 7b65166e336e7832a80a32e96d4a205fa47011d8.
 
 diff --git a/wifi/1.6/default/Android.bp b/wifi/1.6/default/Android.bp
 new file mode 100644
-index 0000000000..6038e367a4
+index 0000000..6038e36
 --- /dev/null
 +++ b/wifi/1.6/default/Android.bp
 @@ -0,0 +1,242 @@
@@ -417,7 +417,7 @@ index 0000000000..6038e367a4
 +}
 diff --git a/wifi/1.6/default/THREADING.README b/wifi/1.6/default/THREADING.README
 new file mode 100644
-index 0000000000..8366ca0201
+index 0000000..8366ca0
 --- /dev/null
 +++ b/wifi/1.6/default/THREADING.README
 @@ -0,0 +1,35 @@
@@ -458,7 +458,7 @@ index 0000000000..8366ca0201
 +synchronous callback executed on the legacy hal event loop thread.
 diff --git a/wifi/1.6/default/android.hardware.wifi@1.0-service-lazy.rc b/wifi/1.6/default/android.hardware.wifi@1.0-service-lazy.rc
 new file mode 100644
-index 0000000000..ee8c818d90
+index 0000000..ee8c818
 --- /dev/null
 +++ b/wifi/1.6/default/android.hardware.wifi@1.0-service-lazy.rc
 @@ -0,0 +1,14 @@
@@ -478,7 +478,7 @@ index 0000000000..ee8c818d90
 +    group wifi gps
 diff --git a/wifi/1.6/default/android.hardware.wifi@1.0-service.rc b/wifi/1.6/default/android.hardware.wifi@1.0-service.rc
 new file mode 100644
-index 0000000000..18f40d0bb5
+index 0000000..18f40d0
 --- /dev/null
 +++ b/wifi/1.6/default/android.hardware.wifi@1.0-service.rc
 @@ -0,0 +1,12 @@
@@ -496,7 +496,7 @@ index 0000000000..18f40d0bb5
 +    group wifi gps
 diff --git a/wifi/1.6/default/android.hardware.wifi@1.0-service.xml b/wifi/1.6/default/android.hardware.wifi@1.0-service.xml
 new file mode 100644
-index 0000000000..771fbaaf42
+index 0000000..771fbaa
 --- /dev/null
 +++ b/wifi/1.6/default/android.hardware.wifi@1.0-service.xml
 @@ -0,0 +1,11 @@
@@ -513,7 +513,7 @@ index 0000000000..771fbaaf42
 +</manifest>
 diff --git a/wifi/1.6/default/hal_legacy/AudioHardwareBase.h b/wifi/1.6/default/hal_legacy/AudioHardwareBase.h
 new file mode 100644
-index 0000000000..eb61472523
+index 0000000..eb61472
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/AudioHardwareBase.h
 @@ -0,0 +1,66 @@
@@ -585,7 +585,7 @@ index 0000000000..eb61472523
 +#endif  // ANDROID_AUDIO_HARDWARE_BASE_H
 diff --git a/wifi/1.6/default/hal_legacy/AudioHardwareInterface.h b/wifi/1.6/default/hal_legacy/AudioHardwareInterface.h
 new file mode 100644
-index 0000000000..7befb799af
+index 0000000..7befb79
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/AudioHardwareInterface.h
 @@ -0,0 +1,296 @@
@@ -887,7 +887,7 @@ index 0000000000..7befb799af
 +#endif  // ANDROID_AUDIO_HARDWARE_INTERFACE_H
 diff --git a/wifi/1.6/default/hal_legacy/AudioPolicyInterface.h b/wifi/1.6/default/hal_legacy/AudioPolicyInterface.h
 new file mode 100644
-index 0000000000..ec9c432cdb
+index 0000000..ec9c432
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/AudioPolicyInterface.h
 @@ -0,0 +1,249 @@
@@ -1142,7 +1142,7 @@ index 0000000000..ec9c432cdb
 +#endif  // ANDROID_AUDIOPOLICYINTERFACE_H
 diff --git a/wifi/1.6/default/hal_legacy/AudioPolicyManagerBase.h b/wifi/1.6/default/hal_legacy/AudioPolicyManagerBase.h
 new file mode 100644
-index 0000000000..ccc0d32632
+index 0000000..ccc0d32
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/AudioPolicyManagerBase.h
 @@ -0,0 +1,567 @@
@@ -1715,7 +1715,7 @@ index 0000000000..ccc0d32632
 +};  // namespace android_audio_legacy
 diff --git a/wifi/1.6/default/hal_legacy/AudioSystemLegacy.h b/wifi/1.6/default/hal_legacy/AudioSystemLegacy.h
 new file mode 100644
-index 0000000000..943b0db944
+index 0000000..943b0db
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/AudioSystemLegacy.h
 @@ -0,0 +1,358 @@
@@ -2079,7 +2079,7 @@ index 0000000000..943b0db944
 +#endif  // ANDROID_AUDIOSYSTEM_LEGACY_H_
 diff --git a/wifi/1.6/default/hal_legacy/IMountService.h b/wifi/1.6/default/hal_legacy/IMountService.h
 new file mode 100644
-index 0000000000..158ff5945b
+index 0000000..158ff59
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/IMountService.h
 @@ -0,0 +1,65 @@
@@ -2150,7 +2150,7 @@ index 0000000000..158ff5945b
 +#endif  // ANDROID_HARDWARE_IMOUNTSERVICE_H
 diff --git a/wifi/1.6/default/hal_legacy/audio_policy_conf.h b/wifi/1.6/default/hal_legacy/audio_policy_conf.h
 new file mode 100644
-index 0000000000..13d62f96de
+index 0000000..13d62f9
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/audio_policy_conf.h
 @@ -0,0 +1,54 @@
@@ -2210,7 +2210,7 @@ index 0000000000..13d62f96de
 +#endif  // ANDROID_AUDIO_POLICY_CONF_H
 diff --git a/wifi/1.6/default/hal_legacy/gscan.h b/wifi/1.6/default/hal_legacy/gscan.h
 new file mode 100644
-index 0000000000..c6c52c6e1a
+index 0000000..c6c52c6
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/gscan.h
 @@ -0,0 +1,427 @@
@@ -2643,7 +2643,7 @@ index 0000000000..c6c52c6e1a
 +#endif
 diff --git a/wifi/1.6/default/hal_legacy/link_layer_stats.h b/wifi/1.6/default/hal_legacy/link_layer_stats.h
 new file mode 100644
-index 0000000000..b016e385cf
+index 0000000..b016e38
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/link_layer_stats.h
 @@ -0,0 +1,285 @@
@@ -2934,7 +2934,7 @@ index 0000000000..b016e385cf
 +#endif /*__WIFI_HAL_STATS_ */
 diff --git a/wifi/1.6/default/hal_legacy/power.h b/wifi/1.6/default/hal_legacy/power.h
 new file mode 100644
-index 0000000000..2b6d12ac90
+index 0000000..2b6d12a
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/power.h
 @@ -0,0 +1,40 @@
@@ -2980,7 +2980,7 @@ index 0000000000..2b6d12ac90
 +#endif  // _HARDWARE_POWER_H
 diff --git a/wifi/1.6/default/hal_legacy/roam.h b/wifi/1.6/default/hal_legacy/roam.h
 new file mode 100644
-index 0000000000..3369e3e3e0
+index 0000000..3369e3e
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/roam.h
 @@ -0,0 +1,57 @@
@@ -3043,7 +3043,7 @@ index 0000000000..3369e3e3e0
 +#endif /* __WIFI_HAL_ROAM_H__ */
 diff --git a/wifi/1.6/default/hal_legacy/rtt.h b/wifi/1.6/default/hal_legacy/rtt.h
 new file mode 100644
-index 0000000000..8be7fd38ae
+index 0000000..8be7fd3
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/rtt.h
 @@ -0,0 +1,314 @@
@@ -3363,7 +3363,7 @@ index 0000000000..8be7fd38ae
 +#endif
 diff --git a/wifi/1.6/default/hal_legacy/tdls.h b/wifi/1.6/default/hal_legacy/tdls.h
 new file mode 100644
-index 0000000000..787b13a338
+index 0000000..787b13a
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/tdls.h
 @@ -0,0 +1,84 @@
@@ -3453,7 +3453,7 @@ index 0000000000..787b13a338
 +#endif
 diff --git a/wifi/1.6/default/hal_legacy/uevent.h b/wifi/1.6/default/hal_legacy/uevent.h
 new file mode 100644
-index 0000000000..5b82b327e4
+index 0000000..5b82b32
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/uevent.h
 @@ -0,0 +1,35 @@
@@ -3494,7 +3494,7 @@ index 0000000000..5b82b327e4
 +#endif  // _HARDWARE_UEVENT_H
 diff --git a/wifi/1.6/default/hal_legacy/wifi_cached_scan_results.h b/wifi/1.6/default/hal_legacy/wifi_cached_scan_results.h
 new file mode 100644
-index 0000000000..c7392c24f1
+index 0000000..c7392c2
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/wifi_cached_scan_results.h
 @@ -0,0 +1,92 @@
@@ -3592,7 +3592,7 @@ index 0000000000..c7392c24f1
 +#endif
 diff --git a/wifi/1.6/default/hal_legacy/wifi_config.h b/wifi/1.6/default/hal_legacy/wifi_config.h
 new file mode 100644
-index 0000000000..5b92778a83
+index 0000000..5b92778
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/wifi_config.h
 @@ -0,0 +1,44 @@
@@ -3642,7 +3642,7 @@ index 0000000000..5b92778a83
 +#endif /*__WIFI_HAL_STATS_ */
 diff --git a/wifi/1.6/default/hal_legacy/wifi_hal.h b/wifi/1.6/default/hal_legacy/wifi_hal.h
 new file mode 100644
-index 0000000000..383ba718a3
+index 0000000..383ba71
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/wifi_hal.h
 @@ -0,0 +1,1020 @@
@@ -4668,7 +4668,7 @@ index 0000000000..383ba718a3
 +#endif
 diff --git a/wifi/1.6/default/hal_legacy/wifi_logger.h b/wifi/1.6/default/hal_legacy/wifi_logger.h
 new file mode 100644
-index 0000000000..76d6f7400d
+index 0000000..76d6f74
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/wifi_logger.h
 @@ -0,0 +1,650 @@
@@ -5324,7 +5324,7 @@ index 0000000000..76d6f7400d
 +#endif /*__WIFI_HAL_STATS_ */
 diff --git a/wifi/1.6/default/hal_legacy/wifi_nan.h b/wifi/1.6/default/hal_legacy/wifi_nan.h
 new file mode 100644
-index 0000000000..3591b98adc
+index 0000000..3591b98
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/wifi_nan.h
 @@ -0,0 +1,2726 @@
@@ -8056,7 +8056,7 @@ index 0000000000..3591b98adc
 +#endif /* __NAN_H__ */
 diff --git a/wifi/1.6/default/hal_legacy/wifi_offload.h b/wifi/1.6/default/hal_legacy/wifi_offload.h
 new file mode 100644
-index 0000000000..0c69e39f75
+index 0000000..0c69e39
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/wifi_offload.h
 @@ -0,0 +1,30 @@
@@ -8092,7 +8092,7 @@ index 0000000000..0c69e39f75
 +#endif /*__WIFI_HAL_OFFLOAD_H */
 diff --git a/wifi/1.6/default/hal_legacy/wifi_twt.h b/wifi/1.6/default/hal_legacy/wifi_twt.h
 new file mode 100644
-index 0000000000..994bb18262
+index 0000000..994bb18
 --- /dev/null
 +++ b/wifi/1.6/default/hal_legacy/wifi_twt.h
 @@ -0,0 +1,156 @@
@@ -8254,7 +8254,7 @@ index 0000000000..994bb18262
 +#endif /* __WIFI_HAL_TWT_H__ */
 diff --git a/wifi/1.6/default/hidl_callback_util.h b/wifi/1.6/default/hidl_callback_util.h
 new file mode 100644
-index 0000000000..aab0ae5393
+index 0000000..aab0ae5
 --- /dev/null
 +++ b/wifi/1.6/default/hidl_callback_util.h
 @@ -0,0 +1,122 @@
@@ -8382,7 +8382,7 @@ index 0000000000..aab0ae5393
 +#endif  // HIDL_CALLBACK_UTIL_H_
 diff --git a/wifi/1.6/default/hidl_return_util.h b/wifi/1.6/default/hidl_return_util.h
 new file mode 100644
-index 0000000000..a0efac2c57
+index 0000000..a0efac2
 --- /dev/null
 +++ b/wifi/1.6/default/hidl_return_util.h
 @@ -0,0 +1,118 @@
@@ -8506,7 +8506,7 @@ index 0000000000..a0efac2c57
 +#endif  // HIDL_RETURN_UTIL_H_
 diff --git a/wifi/1.6/default/hidl_struct_util.cpp b/wifi/1.6/default/hidl_struct_util.cpp
 new file mode 100644
-index 0000000000..2112b260f3
+index 0000000..2112b26
 --- /dev/null
 +++ b/wifi/1.6/default/hidl_struct_util.cpp
 @@ -0,0 +1,3007 @@
@@ -11519,7 +11519,7 @@ index 0000000000..2112b260f3
 +}  // namespace android
 diff --git a/wifi/1.6/default/hidl_struct_util.h b/wifi/1.6/default/hidl_struct_util.h
 new file mode 100644
-index 0000000000..2d4a5f13f4
+index 0000000..2d4a5f1
 --- /dev/null
 +++ b/wifi/1.6/default/hidl_struct_util.h
 @@ -0,0 +1,204 @@
@@ -11729,7 +11729,7 @@ index 0000000000..2d4a5f13f4
 +#endif  // HIDL_STRUCT_UTIL_H_
 diff --git a/wifi/1.6/default/hidl_sync_util.cpp b/wifi/1.6/default/hidl_sync_util.cpp
 new file mode 100644
-index 0000000000..358d95e668
+index 0000000..358d95e
 --- /dev/null
 +++ b/wifi/1.6/default/hidl_sync_util.cpp
 @@ -0,0 +1,39 @@
@@ -11774,7 +11774,7 @@ index 0000000000..358d95e668
 +}  // namespace android
 diff --git a/wifi/1.6/default/hidl_sync_util.h b/wifi/1.6/default/hidl_sync_util.h
 new file mode 100644
-index 0000000000..2c1c37b0ad
+index 0000000..2c1c37b
 --- /dev/null
 +++ b/wifi/1.6/default/hidl_sync_util.h
 @@ -0,0 +1,37 @@
@@ -11817,7 +11817,7 @@ index 0000000000..2c1c37b0ad
 +#endif  // HIDL_SYNC_UTIL_H_
 diff --git a/wifi/1.6/default/ringbuffer.cpp b/wifi/1.6/default/ringbuffer.cpp
 new file mode 100644
-index 0000000000..981bf7bce7
+index 0000000..981bf7b
 --- /dev/null
 +++ b/wifi/1.6/default/ringbuffer.cpp
 @@ -0,0 +1,64 @@
@@ -11887,7 +11887,7 @@ index 0000000000..981bf7bce7
 +}  // namespace android
 diff --git a/wifi/1.6/default/ringbuffer.h b/wifi/1.6/default/ringbuffer.h
 new file mode 100644
-index 0000000000..c6a1e4c52d
+index 0000000..c6a1e4c
 --- /dev/null
 +++ b/wifi/1.6/default/ringbuffer.h
 @@ -0,0 +1,62 @@
@@ -11955,7 +11955,7 @@ index 0000000000..c6a1e4c52d
 +#endif  // RINGBUFFER_H_
 diff --git a/wifi/1.6/default/service.cpp b/wifi/1.6/default/service.cpp
 new file mode 100644
-index 0000000000..c874d8b199
+index 0000000..c874d8b
 --- /dev/null
 +++ b/wifi/1.6/default/service.cpp
 @@ -0,0 +1,71 @@
@@ -12032,7 +12032,7 @@ index 0000000000..c874d8b199
 +}
 diff --git a/wifi/1.6/default/tests/hidl_struct_util_unit_tests.cpp b/wifi/1.6/default/tests/hidl_struct_util_unit_tests.cpp
 new file mode 100644
-index 0000000000..0dd0aa15bb
+index 0000000..0dd0aa1
 --- /dev/null
 +++ b/wifi/1.6/default/tests/hidl_struct_util_unit_tests.cpp
 @@ -0,0 +1,486 @@
@@ -12524,7 +12524,7 @@ index 0000000000..0dd0aa15bb
 +}  // namespace android
 diff --git a/wifi/1.6/default/tests/main.cpp b/wifi/1.6/default/tests/main.cpp
 new file mode 100644
-index 0000000000..9aac837242
+index 0000000..9aac837
 --- /dev/null
 +++ b/wifi/1.6/default/tests/main.cpp
 @@ -0,0 +1,28 @@
@@ -12558,7 +12558,7 @@ index 0000000000..9aac837242
 +}
 diff --git a/wifi/1.6/default/tests/mock_interface_tool.cpp b/wifi/1.6/default/tests/mock_interface_tool.cpp
 new file mode 100644
-index 0000000000..b99a16446c
+index 0000000..b99a164
 --- /dev/null
 +++ b/wifi/1.6/default/tests/mock_interface_tool.cpp
 @@ -0,0 +1,29 @@
@@ -12593,7 +12593,7 @@ index 0000000000..b99a16446c
 +}  // namespace android
 diff --git a/wifi/1.6/default/tests/mock_interface_tool.h b/wifi/1.6/default/tests/mock_interface_tool.h
 new file mode 100644
-index 0000000000..7ce3992c7e
+index 0000000..7ce3992
 --- /dev/null
 +++ b/wifi/1.6/default/tests/mock_interface_tool.h
 @@ -0,0 +1,42 @@
@@ -12641,7 +12641,7 @@ index 0000000000..7ce3992c7e
 +#endif  // MOCK_INTERFACE_TOOL_H
 diff --git a/wifi/1.6/default/tests/mock_wifi_feature_flags.cpp b/wifi/1.6/default/tests/mock_wifi_feature_flags.cpp
 new file mode 100644
-index 0000000000..d10b74c3a0
+index 0000000..d10b74c
 --- /dev/null
 +++ b/wifi/1.6/default/tests/mock_wifi_feature_flags.cpp
 @@ -0,0 +1,35 @@
@@ -12682,7 +12682,7 @@ index 0000000000..d10b74c3a0
 +}  // namespace android
 diff --git a/wifi/1.6/default/tests/mock_wifi_feature_flags.h b/wifi/1.6/default/tests/mock_wifi_feature_flags.h
 new file mode 100644
-index 0000000000..fbe1f7a5ac
+index 0000000..fbe1f7a
 --- /dev/null
 +++ b/wifi/1.6/default/tests/mock_wifi_feature_flags.h
 @@ -0,0 +1,47 @@
@@ -12735,7 +12735,7 @@ index 0000000000..fbe1f7a5ac
 +#endif  // MOCK_WIFI_FEATURE_FLAGS_H_
 diff --git a/wifi/1.6/default/tests/mock_wifi_iface_util.cpp b/wifi/1.6/default/tests/mock_wifi_iface_util.cpp
 new file mode 100644
-index 0000000000..24b16cb469
+index 0000000..24b16cb
 --- /dev/null
 +++ b/wifi/1.6/default/tests/mock_wifi_iface_util.cpp
 @@ -0,0 +1,39 @@
@@ -12780,7 +12780,7 @@ index 0000000000..24b16cb469
 +}  // namespace android
 diff --git a/wifi/1.6/default/tests/mock_wifi_iface_util.h b/wifi/1.6/default/tests/mock_wifi_iface_util.h
 new file mode 100644
-index 0000000000..2701c36d76
+index 0000000..2701c36
 --- /dev/null
 +++ b/wifi/1.6/default/tests/mock_wifi_iface_util.h
 @@ -0,0 +1,50 @@
@@ -12836,7 +12836,7 @@ index 0000000000..2701c36d76
 +#endif  // MOCK_WIFI_IFACE_UTIL_H_
 diff --git a/wifi/1.6/default/tests/mock_wifi_legacy_hal.cpp b/wifi/1.6/default/tests/mock_wifi_legacy_hal.cpp
 new file mode 100644
-index 0000000000..2c558612e3
+index 0000000..2c55861
 --- /dev/null
 +++ b/wifi/1.6/default/tests/mock_wifi_legacy_hal.cpp
 @@ -0,0 +1,39 @@
@@ -12881,7 +12881,7 @@ index 0000000000..2c558612e3
 +}  // namespace android
 diff --git a/wifi/1.6/default/tests/mock_wifi_legacy_hal.h b/wifi/1.6/default/tests/mock_wifi_legacy_hal.h
 new file mode 100644
-index 0000000000..85dbf0fe49
+index 0000000..85dbf0f
 --- /dev/null
 +++ b/wifi/1.6/default/tests/mock_wifi_legacy_hal.h
 @@ -0,0 +1,71 @@
@@ -12958,7 +12958,7 @@ index 0000000000..85dbf0fe49
 +#endif  // MOCK_WIFI_LEGACY_HAL_H_
 diff --git a/wifi/1.6/default/tests/mock_wifi_mode_controller.cpp b/wifi/1.6/default/tests/mock_wifi_mode_controller.cpp
 new file mode 100644
-index 0000000000..446f8296f8
+index 0000000..446f829
 --- /dev/null
 +++ b/wifi/1.6/default/tests/mock_wifi_mode_controller.cpp
 @@ -0,0 +1,37 @@
@@ -13001,7 +13001,7 @@ index 0000000000..446f8296f8
 +}  // namespace android
 diff --git a/wifi/1.6/default/tests/mock_wifi_mode_controller.h b/wifi/1.6/default/tests/mock_wifi_mode_controller.h
 new file mode 100644
-index 0000000000..addcc81591
+index 0000000..addcc81
 --- /dev/null
 +++ b/wifi/1.6/default/tests/mock_wifi_mode_controller.h
 @@ -0,0 +1,46 @@
@@ -13053,7 +13053,7 @@ index 0000000000..addcc81591
 +#endif  // MOCK_WIFI_MODE_CONTROLLER_H_
 diff --git a/wifi/1.6/default/tests/ringbuffer_unit_tests.cpp b/wifi/1.6/default/tests/ringbuffer_unit_tests.cpp
 new file mode 100644
-index 0000000000..eb86194ff0
+index 0000000..eb86194
 --- /dev/null
 +++ b/wifi/1.6/default/tests/ringbuffer_unit_tests.cpp
 @@ -0,0 +1,97 @@
@@ -13156,7 +13156,7 @@ index 0000000000..eb86194ff0
 +}  // namespace android
 diff --git a/wifi/1.6/default/tests/runtests.sh b/wifi/1.6/default/tests/runtests.sh
 new file mode 100755
-index 0000000000..6bce3ef8c4
+index 0000000..6bce3ef
 --- /dev/null
 +++ b/wifi/1.6/default/tests/runtests.sh
 @@ -0,0 +1,26 @@
@@ -13188,7 +13188,7 @@ index 0000000000..6bce3ef8c4
 +adb shell /data/nativetest64/vendor/android.hardware.wifi@1.0-service-tests/android.hardware.wifi@1.0-service-tests
 diff --git a/wifi/1.6/default/tests/wifi_chip_unit_tests.cpp b/wifi/1.6/default/tests/wifi_chip_unit_tests.cpp
 new file mode 100644
-index 0000000000..81117c5e06
+index 0000000..81117c5
 --- /dev/null
 +++ b/wifi/1.6/default/tests/wifi_chip_unit_tests.cpp
 @@ -0,0 +1,864 @@
@@ -14058,7 +14058,7 @@ index 0000000000..81117c5e06
 +}  // namespace android
 diff --git a/wifi/1.6/default/tests/wifi_iface_util_unit_tests.cpp b/wifi/1.6/default/tests/wifi_iface_util_unit_tests.cpp
 new file mode 100644
-index 0000000000..cc9a3340a5
+index 0000000..cc9a334
 --- /dev/null
 +++ b/wifi/1.6/default/tests/wifi_iface_util_unit_tests.cpp
 @@ -0,0 +1,96 @@
@@ -14160,7 +14160,7 @@ index 0000000000..cc9a3340a5
 +}  // namespace android
 diff --git a/wifi/1.6/default/tests/wifi_nan_iface_unit_tests.cpp b/wifi/1.6/default/tests/wifi_nan_iface_unit_tests.cpp
 new file mode 100644
-index 0000000000..8a5ddcd998
+index 0000000..8a5ddcd
 --- /dev/null
 +++ b/wifi/1.6/default/tests/wifi_nan_iface_unit_tests.cpp
 @@ -0,0 +1,138 @@
@@ -14304,7 +14304,7 @@ index 0000000000..8a5ddcd998
 +}  // namespace android
 diff --git a/wifi/1.6/default/wifi.cpp b/wifi/1.6/default/wifi.cpp
 new file mode 100644
-index 0000000000..c302ce2434
+index 0000000..c302ce2
 --- /dev/null
 +++ b/wifi/1.6/default/wifi.cpp
 @@ -0,0 +1,294 @@
@@ -14604,7 +14604,7 @@ index 0000000000..c302ce2434
 +}  // namespace android
 diff --git a/wifi/1.6/default/wifi.h b/wifi/1.6/default/wifi.h
 new file mode 100644
-index 0000000000..435358e797
+index 0000000..435358e
 --- /dev/null
 +++ b/wifi/1.6/default/wifi.h
 @@ -0,0 +1,105 @@
@@ -14715,7 +14715,7 @@ index 0000000000..435358e797
 +#endif  // WIFI_H_
 diff --git a/wifi/1.6/default/wifi_ap_iface.cpp b/wifi/1.6/default/wifi_ap_iface.cpp
 new file mode 100644
-index 0000000000..b2957db13f
+index 0000000..b2957db
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_ap_iface.cpp
 @@ -0,0 +1,204 @@
@@ -14925,7 +14925,7 @@ index 0000000000..b2957db13f
 +}  // namespace android
 diff --git a/wifi/1.6/default/wifi_ap_iface.h b/wifi/1.6/default/wifi_ap_iface.h
 new file mode 100644
-index 0000000000..d1c06424df
+index 0000000..d1c0642
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_ap_iface.h
 @@ -0,0 +1,89 @@
@@ -15020,7 +15020,7 @@ index 0000000000..d1c06424df
 +#endif  // WIFI_AP_IFACE_H_
 diff --git a/wifi/1.6/default/wifi_chip.cpp b/wifi/1.6/default/wifi_chip.cpp
 new file mode 100644
-index 0000000000..920beb8778
+index 0000000..920beb8
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_chip.cpp
 @@ -0,0 +1,2062 @@
@@ -17088,7 +17088,7 @@ index 0000000000..920beb8778
 +}  // namespace android
 diff --git a/wifi/1.6/default/wifi_chip.h b/wifi/1.6/default/wifi_chip.h
 new file mode 100644
-index 0000000000..e8ddaa6f9e
+index 0000000..e8ddaa6
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_chip.h
 @@ -0,0 +1,317 @@
@@ -17411,7 +17411,7 @@ index 0000000000..e8ddaa6f9e
 +#endif  // WIFI_CHIP_H_
 diff --git a/wifi/1.6/default/wifi_feature_flags.cpp b/wifi/1.6/default/wifi_feature_flags.cpp
 new file mode 100644
-index 0000000000..e80a3cdcb6
+index 0000000..e80a3cd
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_feature_flags.cpp
 @@ -0,0 +1,247 @@
@@ -17664,7 +17664,7 @@ index 0000000000..e80a3cdcb6
 +}  // namespace android
 diff --git a/wifi/1.6/default/wifi_feature_flags.h b/wifi/1.6/default/wifi_feature_flags.h
 new file mode 100644
-index 0000000000..1635341e3f
+index 0000000..1635341
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_feature_flags.h
 @@ -0,0 +1,58 @@
@@ -17728,7 +17728,7 @@ index 0000000000..1635341e3f
 +#endif  // WIFI_FEATURE_FLAGS_H_
 diff --git a/wifi/1.6/default/wifi_iface_util.cpp b/wifi/1.6/default/wifi_iface_util.cpp
 new file mode 100644
-index 0000000000..d55e4f8251
+index 0000000..d55e4f8
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_iface_util.cpp
 @@ -0,0 +1,176 @@
@@ -17910,7 +17910,7 @@ index 0000000000..d55e4f8251
 +}  // namespace android
 diff --git a/wifi/1.6/default/wifi_iface_util.h b/wifi/1.6/default/wifi_iface_util.h
 new file mode 100644
-index 0000000000..c5db5deed1
+index 0000000..c5db5de
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_iface_util.h
 @@ -0,0 +1,87 @@
@@ -18003,7 +18003,7 @@ index 0000000000..c5db5deed1
 +#endif  // WIFI_IFACE_UTIL_H_
 diff --git a/wifi/1.6/default/wifi_legacy_hal.cpp b/wifi/1.6/default/wifi_legacy_hal.cpp
 new file mode 100644
-index 0000000000..43cb7c42a1
+index 0000000..43cb7c4
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_legacy_hal.cpp
 @@ -0,0 +1,1654 @@
@@ -19663,7 +19663,7 @@ index 0000000000..43cb7c42a1
 +}  // namespace android
 diff --git a/wifi/1.6/default/wifi_legacy_hal.h b/wifi/1.6/default/wifi_legacy_hal.h
 new file mode 100644
-index 0000000000..b6bd5ea6ba
+index 0000000..b6bd5ea
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_legacy_hal.h
 @@ -0,0 +1,739 @@
@@ -20408,7 +20408,7 @@ index 0000000000..b6bd5ea6ba
 +#endif  // WIFI_LEGACY_HAL_H_
 diff --git a/wifi/1.6/default/wifi_legacy_hal_factory.cpp b/wifi/1.6/default/wifi_legacy_hal_factory.cpp
 new file mode 100644
-index 0000000000..147bf4d7cc
+index 0000000..147bf4d
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_legacy_hal_factory.cpp
 @@ -0,0 +1,254 @@
@@ -20668,7 +20668,7 @@ index 0000000000..147bf4d7cc
 +}  // namespace android
 diff --git a/wifi/1.6/default/wifi_legacy_hal_factory.h b/wifi/1.6/default/wifi_legacy_hal_factory.h
 new file mode 100644
-index 0000000000..9f4423efb7
+index 0000000..9f4423e
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_legacy_hal_factory.h
 @@ -0,0 +1,66 @@
@@ -20740,7 +20740,7 @@ index 0000000000..9f4423efb7
 +#endif  // WIFI_LEGACY_HAL_FACTORY_H_
 diff --git a/wifi/1.6/default/wifi_legacy_hal_stubs.cpp b/wifi/1.6/default/wifi_legacy_hal_stubs.cpp
 new file mode 100644
-index 0000000000..8f8527a4cc
+index 0000000..8f8527a
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_legacy_hal_stubs.cpp
 @@ -0,0 +1,178 @@
@@ -20924,7 +20924,7 @@ index 0000000000..8f8527a4cc
 +}  // namespace android
 diff --git a/wifi/1.6/default/wifi_legacy_hal_stubs.h b/wifi/1.6/default/wifi_legacy_hal_stubs.h
 new file mode 100644
-index 0000000000..ebc03479f1
+index 0000000..ebc0347
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_legacy_hal_stubs.h
 @@ -0,0 +1,37 @@
@@ -20967,7 +20967,7 @@ index 0000000000..ebc03479f1
 +#endif  // WIFI_LEGACY_HAL_STUBS_H_
 diff --git a/wifi/1.6/default/wifi_mode_controller.cpp b/wifi/1.6/default/wifi_mode_controller.cpp
 new file mode 100644
-index 0000000000..4b8ac7dd1c
+index 0000000..4b8ac7d
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_mode_controller.cpp
 @@ -0,0 +1,89 @@
@@ -21062,7 +21062,7 @@ index 0000000000..4b8ac7dd1c
 +}  // namespace android
 diff --git a/wifi/1.6/default/wifi_mode_controller.h b/wifi/1.6/default/wifi_mode_controller.h
 new file mode 100644
-index 0000000000..fee2b66d4e
+index 0000000..fee2b66
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_mode_controller.h
 @@ -0,0 +1,63 @@
@@ -21131,7 +21131,7 @@ index 0000000000..fee2b66d4e
 +#endif  // WIFI_MODE_CONTROLLER_H_
 diff --git a/wifi/1.6/default/wifi_nan_iface.cpp b/wifi/1.6/default/wifi_nan_iface.cpp
 new file mode 100644
-index 0000000000..4c61ba7ee5
+index 0000000..4c61ba7
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_nan_iface.cpp
 @@ -0,0 +1,1018 @@
@@ -22155,7 +22155,7 @@ index 0000000000..4c61ba7ee5
 +}  // namespace android
 diff --git a/wifi/1.6/default/wifi_nan_iface.h b/wifi/1.6/default/wifi_nan_iface.h
 new file mode 100644
-index 0000000000..15bf57298c
+index 0000000..15bf572
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_nan_iface.h
 @@ -0,0 +1,208 @@
@@ -22369,7 +22369,7 @@ index 0000000000..15bf57298c
 +#endif  // WIFI_NAN_IFACE_H_
 diff --git a/wifi/1.6/default/wifi_p2p_iface.cpp b/wifi/1.6/default/wifi_p2p_iface.cpp
 new file mode 100644
-index 0000000000..d4b1fcabf1
+index 0000000..d4b1fca
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_p2p_iface.cpp
 @@ -0,0 +1,69 @@
@@ -22444,7 +22444,7 @@ index 0000000000..d4b1fcabf1
 +}  // namespace android
 diff --git a/wifi/1.6/default/wifi_p2p_iface.h b/wifi/1.6/default/wifi_p2p_iface.h
 new file mode 100644
-index 0000000000..00894437cf
+index 0000000..0089443
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_p2p_iface.h
 @@ -0,0 +1,66 @@
@@ -22516,7 +22516,7 @@ index 0000000000..00894437cf
 +#endif  // WIFI_P2P_IFACE_H_
 diff --git a/wifi/1.6/default/wifi_rtt_controller.cpp b/wifi/1.6/default/wifi_rtt_controller.cpp
 new file mode 100644
-index 0000000000..aa9ee2f520
+index 0000000..aa9ee2f
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_rtt_controller.cpp
 @@ -0,0 +1,377 @@
@@ -22899,7 +22899,7 @@ index 0000000000..aa9ee2f520
 +}  // namespace android
 diff --git a/wifi/1.6/default/wifi_rtt_controller.h b/wifi/1.6/default/wifi_rtt_controller.h
 new file mode 100644
-index 0000000000..fd5f68b6a8
+index 0000000..fd5f68b
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_rtt_controller.h
 @@ -0,0 +1,138 @@
@@ -23043,7 +23043,7 @@ index 0000000000..fd5f68b6a8
 +#endif  // WIFI_RTT_CONTROLLER_H_
 diff --git a/wifi/1.6/default/wifi_sta_iface.cpp b/wifi/1.6/default/wifi_sta_iface.cpp
 new file mode 100644
-index 0000000000..dd11839c97
+index 0000000..dd11839
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_sta_iface.cpp
 @@ -0,0 +1,592 @@
@@ -23641,7 +23641,7 @@ index 0000000000..dd11839c97
 +}  // namespace android
 diff --git a/wifi/1.6/default/wifi_sta_iface.h b/wifi/1.6/default/wifi_sta_iface.h
 new file mode 100644
-index 0000000000..c01c50b612
+index 0000000..c01c50b
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_sta_iface.h
 @@ -0,0 +1,157 @@
@@ -23804,7 +23804,7 @@ index 0000000000..c01c50b612
 +#endif  // WIFI_STA_IFACE_H_
 diff --git a/wifi/1.6/default/wifi_status_util.cpp b/wifi/1.6/default/wifi_status_util.cpp
 new file mode 100644
-index 0000000000..3b18e537cd
+index 0000000..3b18e53
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_status_util.cpp
 @@ -0,0 +1,106 @@
@@ -23916,7 +23916,7 @@ index 0000000000..3b18e537cd
 +}  // namespace android
 diff --git a/wifi/1.6/default/wifi_status_util.h b/wifi/1.6/default/wifi_status_util.h
 new file mode 100644
-index 0000000000..ea1c29486b
+index 0000000..ea1c294
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_status_util.h
 @@ -0,0 +1,44 @@
@@ -23964,6 +23964,3 @@ index 0000000000..ea1c29486b
 +}  // namespace android
 +
 +#endif  // WIFI_STATUS_UTIL_H_
--- 
-2.51.0
-

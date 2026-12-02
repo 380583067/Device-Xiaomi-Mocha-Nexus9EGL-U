@@ -1,8 +1,7 @@
 From 9e58a1f80aaf619da881bf8f09e36a3e0559b772 Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
 Date: Mon, 30 Nov 2026 21:13:51 +0800
-Subject: [PATCH 12/12] SurfaceFlinger: honour persist.sf.force_gpu_composition
- again
+Subject: [PATCH] SurfaceFlinger: honour persist.sf.force_gpu_composition again
 
 Android 14 used this property to force client (GPU) composition and dodge a
 use-after-free inside the Tegra composer blob: NvGrDecompressBuffer crashes

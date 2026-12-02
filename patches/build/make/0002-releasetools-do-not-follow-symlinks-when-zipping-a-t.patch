@@ -35,6 +35,3 @@ index bc98187..9382f11 100644
        assert zipfile.is_zipfile(tmpfile)
        target_file = tmpfile
  
--- 
-2.53.0
-

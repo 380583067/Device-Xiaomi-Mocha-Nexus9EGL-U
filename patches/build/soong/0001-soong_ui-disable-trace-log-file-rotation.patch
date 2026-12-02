@@ -66,6 +66,3 @@ index 33b3d89..b3c1c74 100644
  	if err != nil {
  		t.log.Println("Failed to create trace file:", err)
  		return
--- 
-2.53.0
-

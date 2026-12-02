@@ -1,7 +1,7 @@
 From 4e31be758513dcdf76851241b39a2ab3e74875ab Mon Sep 17 00:00:00 2001
 From: Andy CrossGate Yan <GeForce8800Ultra@gmail.com>
 Date: Sun, 26 May 2024 21:34:17 +0800
-Subject: [PATCH 02/12] SurfaceFlinger: Disable SF HWC backpressure
+Subject: [PATCH] SurfaceFlinger: Disable SF HWC backpressure
 
 ---
  services/surfaceflinger/SurfaceFlinger.cpp | 3 ++-

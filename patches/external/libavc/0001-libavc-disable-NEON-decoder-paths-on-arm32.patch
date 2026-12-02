@@ -1,7 +1,7 @@
 From 9326ae90132eabf2856eebf73a195357d361bc08 Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
 Date: Tue, 1 Dec 2026 16:37:44 +0800
-Subject: [PATCH 1/2] libavc: disable NEON decoder paths on arm32
+Subject: [PATCH] libavc: disable NEON decoder paths on arm32
 
 The NEON decoder paths corrupt output on this 32-bit build: in every
 16-row macroblock row, rows 6-7 come out wrong. Verified frame-by-frame
@@ -38,6 +38,3 @@ index d8990e3..60010da 100644
              ],
          },
  
--- 
-2.53.0
-

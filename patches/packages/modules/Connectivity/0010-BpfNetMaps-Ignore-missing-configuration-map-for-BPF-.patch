@@ -1,8 +1,8 @@
-From eacdeb8421e22121a192f06e446cbd5d0ceace4c Mon Sep 17 00:00:00 2001
+From 1accc7f3a264ec00ae251ceccb9225c457d71026 Mon Sep 17 00:00:00 2001
 From: Dominggoes Isakh <drjisakh@gmail.com>
 Date: Sun, 9 Feb 2025 12:02:46 -0500
-Subject: [PATCH 11/14] BpfNetMaps: Ignore missing configuration map for
- BPF-less devices
+Subject: [PATCH] BpfNetMaps: Ignore missing configuration map for BPF-less
+ devices
 
 Change-Id: Ia1919b99e233d93113ff7ccecb884942f75d6abe
 ---
@@ -10,7 +10,7 @@ Change-Id: Ia1919b99e233d93113ff7ccecb884942f75d6abe
  1 file changed, 11 insertions(+)
 
 diff --git a/service/src/com/android/server/BpfNetMaps.java b/service/src/com/android/server/BpfNetMaps.java
-index 1834abdb48..ccc5bef9f0 100644
+index 1834abd..ccc5bef 100644
 --- a/service/src/com/android/server/BpfNetMaps.java
 +++ b/service/src/com/android/server/BpfNetMaps.java
 @@ -252,6 +252,9 @@ public class BpfNetMaps {
@@ -59,6 +59,3 @@ index 1834abdb48..ccc5bef9f0 100644
          return BpfNetMapsUtils.isUidNetworkingBlocked(uid, isNetworkMetered,
                  sConfigurationMap, sUidOwnerMap, sDataSaverEnabledMap);
      }
--- 
-2.51.0
-

@@ -1,0 +1,32 @@
+From 7f7266be95607df59406035d6678152d05f611d6 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Wed, 19 Jun 2024 18:38:54 +0000
+Subject: [PATCH] core: downgrade link-type mismatches to warnings
+
+The 32-bit Tegra build links a few 64-bit-ish module pairs that this tree
+declares incompatible (the 2014 vendor blobs and the prebuilt HALs pull in
+libraries of a different module type). The type check in main.mk is fatal, so
+the build stops before anything is produced; there is no way to whitelist a
+pair without editing the check itself.
+
+Downgrade the diagnostic to a warning and let the linker have the last word:
+if the pair really is incompatible the link fails with a precise error, and if
+it is fine (which is the case for every pair this device hits) the build just
+continues.
+
+Kept from the original bring-up patch by ivanmeler.
+
+diff --git a/core/main.mk b/core/main.mk
+index 137f68a..9b49e24 100644
+--- a/core/main.mk
++++ b/core/main.mk
+@@ -880,8 +880,7 @@ endef
+ # $(1): the prefix of the module doing the linking
+ # $(2): the prefix of the linked module
+ define link-type-error
+-$(shell $(call echo-error,$($(1).MAKEFILE),"$(call link-type-name,$(1)) ($($(1).TYPE)) can not link against $(call link-type-name,$(2)) ($(3))"))\
+-$(eval link_type_error := true)
++$(shell $(call echo-warning,$($(1).MAKEFILE),"$(call link-type-name,$(1)) ($($(1).TYPE)) can not link against $(call link-type-name,$(2)) ($(3))"))
+ endef
+ 
+ link-type-missing :=

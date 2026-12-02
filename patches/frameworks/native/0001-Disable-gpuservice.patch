@@ -1,7 +1,7 @@
 From 69adbd8789090571630f9cf0b2dc6a3a5c2195b2 Mon Sep 17 00:00:00 2001
 From: ivanmeler <i_ivan@windowslive.com>
 Date: Wed, 19 Jun 2024 18:43:42 +0000
-Subject: [PATCH 01/12] Disable gpuservice
+Subject: [PATCH] Disable gpuservice
 
 Change-Id: Icb60cae30c07444ef08881f06387055e21b491d7
 ---

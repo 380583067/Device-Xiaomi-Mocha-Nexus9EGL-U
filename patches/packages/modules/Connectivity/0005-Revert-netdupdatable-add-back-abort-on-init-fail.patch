@@ -1,7 +1,7 @@
-From 446e5b165de71918449673925d8674dbb5d37b9e Mon Sep 17 00:00:00 2001
+From 3aa5c50ed356f19172f1c03b4b02959225e5b51e Mon Sep 17 00:00:00 2001
 From: Alberto Ponces <ponces26@gmail.com>
 Date: Thu, 20 Jun 2024 12:38:58 +0100
-Subject: [PATCH 06/14] Revert "netdupdatable: add back abort() on init() fail"
+Subject: [PATCH] Revert "netdupdatable: add back abort() on init() fail"
 
 This reverts commit ff845a642bc988f960c77ac60664560f8cdc7ee3.
 ---
@@ -9,7 +9,7 @@ This reverts commit ff845a642bc988f960c77ac60664560f8cdc7ee3.
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/bpf/netd/NetdUpdatable.cpp b/bpf/netd/NetdUpdatable.cpp
-index 3b15916398..8b9e5a759c 100644
+index 3b15916..8b9e5a7 100644
 --- a/bpf/netd/NetdUpdatable.cpp
 +++ b/bpf/netd/NetdUpdatable.cpp
 @@ -31,8 +31,8 @@ int libnetd_updatable_init(const char* cg2_path) {
@@ -23,6 +23,3 @@ index 3b15916398..8b9e5a759c 100644
      }
      return 0;
  }
--- 
-2.51.0
-

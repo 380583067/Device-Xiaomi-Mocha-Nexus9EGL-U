@@ -1,8 +1,8 @@
-From 6a199c13dd1514034e13c21799b55b6127b067ba Mon Sep 17 00:00:00 2001
+From b34a24ddb95a707fb0bbf067fbc0a42989818ec6 Mon Sep 17 00:00:00 2001
 From: Dominggoes Isakh <drjisakh@gmail.com>
 Date: Wed, 12 Oct 2022 15:27:37 +0200
-Subject: [PATCH 08/14] NetdUpdatable: Disable bpf initialization when eBPF is
- not available
+Subject: [PATCH] NetdUpdatable: Disable bpf initialization when eBPF is not
+ available
 
 Change-Id: I9d2b933311797af6386c89faa73f2e1e1d2ef8d5
 ---
@@ -10,7 +10,7 @@ Change-Id: I9d2b933311797af6386c89faa73f2e1e1d2ef8d5
  1 file changed, 9 insertions(+), 4 deletions(-)
 
 diff --git a/bpf/netd/NetdUpdatable.cpp b/bpf/netd/NetdUpdatable.cpp
-index 8b9e5a759c..e3e59268ee 100644
+index 8b9e5a7..e3e5926 100644
 --- a/bpf/netd/NetdUpdatable.cpp
 +++ b/bpf/netd/NetdUpdatable.cpp
 @@ -19,6 +19,7 @@
@@ -40,6 +40,3 @@ index 8b9e5a759c..e3e59268ee 100644
      }
      return 0;
  }
--- 
-2.51.0
-

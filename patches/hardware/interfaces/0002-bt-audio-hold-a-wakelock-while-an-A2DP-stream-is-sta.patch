@@ -102,6 +102,3 @@ index 38889ae..06e7c80 100644
    /**
     * Clean up the audio platform as remote audio device is no
     * longer active
--- 
-2.53.0
-

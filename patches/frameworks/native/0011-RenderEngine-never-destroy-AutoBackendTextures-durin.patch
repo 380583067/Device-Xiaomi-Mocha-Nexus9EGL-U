@@ -1,7 +1,7 @@
 From b26d573acac86703b6a839430cbc35f6a964b244 Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
 Date: Mon, 30 Nov 2026 14:53:01 +0800
-Subject: [PATCH 11/12] RenderEngine: never destroy AutoBackendTextures during
+Subject: [PATCH] RenderEngine: never destroy AutoBackendTextures during
  bring-up
 
 With the blob's failing textures and a plain (non-atomic) mUsageCount shared

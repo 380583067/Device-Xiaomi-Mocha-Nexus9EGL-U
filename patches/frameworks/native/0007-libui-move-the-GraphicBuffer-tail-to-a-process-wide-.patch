@@ -1,8 +1,7 @@
 From d9f2bcc9abe40d7fb0203baa0c6bc8e655cd3a92 Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
 Date: Mon, 30 Nov 2026 08:22:50 +0800
-Subject: [PATCH 07/12] libui: move the GraphicBuffer tail to a process-wide
- side map
+Subject: [PATCH] libui: move the GraphicBuffer tail to a process-wide side map
 
 Follow-up to the 128-byte shrink: the tail pointer sat inside the
 object, but GraphicBuffer::from()/fromAHardwareBuffer() reinterpret

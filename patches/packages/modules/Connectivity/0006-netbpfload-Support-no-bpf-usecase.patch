@@ -1,7 +1,7 @@
-From 9f2e0999d3ef797765c5aa711119e01771d503d9 Mon Sep 17 00:00:00 2001
+From bb6b7f81d98412acc9f3151337ad50097a25651b Mon Sep 17 00:00:00 2001
 From: khalvat-M <mmba313@gmail.com>
 Date: Thu, 27 Jun 2024 02:17:11 +0330
-Subject: [PATCH 07/14] netbpfload: Support no-bpf usecase
+Subject: [PATCH] netbpfload: Support no-bpf usecase
 
 Based on https://github.com/LineageOS-UL/android_system_bpf/commit/5519c18abea64769e65f6773590195ac5d54af50
 
@@ -11,7 +11,7 @@ Change-Id: Id551d8d9c932c42c153fb40df03c539187f2d0f1
  1 file changed, 5 insertions(+), 8 deletions(-)
 
 diff --git a/bpf/loader/NetBpfLoad.cpp b/bpf/loader/NetBpfLoad.cpp
-index 11f118c7f5..db0e6b62b7 100644
+index 11f118c..db0e6b6 100644
 --- a/bpf/loader/NetBpfLoad.cpp
 +++ b/bpf/loader/NetBpfLoad.cpp
 @@ -1582,8 +1582,7 @@ static int doLoad(char** argv, char * const envp[]) {
@@ -59,6 +59,3 @@ index 11f118c7f5..db0e6b62b7 100644
  
      // Load all ELF objects, create programs and maps, and pin them
      for (const auto& location : locations) {
--- 
-2.51.0
-

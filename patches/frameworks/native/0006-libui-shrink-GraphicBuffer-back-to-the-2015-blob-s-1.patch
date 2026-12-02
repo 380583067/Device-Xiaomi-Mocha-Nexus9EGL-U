@@ -1,8 +1,7 @@
 From e74be9b2b4706088b05483608d436bc9c8532b10 Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
 Date: Mon, 30 Nov 2026 00:04:24 +0800
-Subject: [PATCH 06/12] libui: shrink GraphicBuffer back to the 2015 blob's 128
- bytes
+Subject: [PATCH] libui: shrink GraphicBuffer back to the 2015 blob's 128 bytes
 
 The Tegra hwcomposer blob allocates GraphicBuffer objects with
 operator new(128) (2015 ABI sizeof) and calls the 7-argument

@@ -1,14 +1,14 @@
-From 9539d30772493cc659dd82ce78ec8332d98a7a35 Mon Sep 17 00:00:00 2001
+From 209f225c4c4ca3671bcff0aca28a85efdc2e43d0 Mon Sep 17 00:00:00 2001
 From: z3DD3r <z3dd3r@gmail.com>
 Date: Tue, 16 Apr 2024 22:48:18 +0300
-Subject: [PATCH 05/14] clatcoordinator: Support no-bpf usecase
+Subject: [PATCH] clatcoordinator: Support no-bpf usecase
 
 ---
  service/jni/com_android_server_connectivity_ClatCoordinator.cpp | 1 -
  1 file changed, 1 deletion(-)
 
 diff --git a/service/jni/com_android_server_connectivity_ClatCoordinator.cpp b/service/jni/com_android_server_connectivity_ClatCoordinator.cpp
-index c0082bbe3a..ae7f6360ea 100644
+index c0082bb..ae7f636 100644
 --- a/service/jni/com_android_server_connectivity_ClatCoordinator.cpp
 +++ b/service/jni/com_android_server_connectivity_ClatCoordinator.cpp
 @@ -132,7 +132,6 @@ static void verifyClatPerms() {
@@ -19,6 +19,3 @@ index c0082bbe3a..ae7f6360ea 100644
  }
  
  #undef V
--- 
-2.51.0
-

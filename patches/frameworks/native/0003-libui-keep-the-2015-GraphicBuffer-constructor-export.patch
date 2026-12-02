@@ -1,7 +1,7 @@
 From cba83878b48a12c75400e88402822ed3d49fa099 Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
 Date: Sun, 29 Nov 2026 21:32:40 +0800
-Subject: [PATCH 03/12] libui: keep the 2015 GraphicBuffer constructor exported
+Subject: [PATCH] libui: keep the 2015 GraphicBuffer constructor exported
 
 hwcomposer.tegra.so (and libnvcap_video.so) call the 7-argument
 GraphicBuffer constructor _ZN7android13GraphicBufferC1EjjijjP13native_

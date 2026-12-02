@@ -1,7 +1,7 @@
-From bcdf9318bfed1a7e8ebcc0af804162e087b2038e Mon Sep 17 00:00:00 2001
+From ea494fdce298bd34bfed131f0a2bd80f923dbe16 Mon Sep 17 00:00:00 2001
 From: Yaroslav Zviezda <acroreiser@gmail.com>
 Date: Tue, 28 Dec 2021 22:19:28 +0300
-Subject: [PATCH 2/3] Revert "libprocessgroup: switch freezer to cgroup v2"
+Subject: [PATCH] Revert "libprocessgroup: switch freezer to cgroup v2"
 
 Updated for U.
 
@@ -15,7 +15,7 @@ Change-Id: I27c06d3185c62038bcee1331d060606c7400109f
  3 files changed, 58 insertions(+), 7 deletions(-)
 
 diff --git a/libprocessgroup/profiles/cgroups.json b/libprocessgroup/profiles/cgroups.json
-index 3e4393df2..e7d0df064 100644
+index 3e4393d..e7d0df0 100644
 --- a/libprocessgroup/profiles/cgroups.json
 +++ b/libprocessgroup/profiles/cgroups.json
 @@ -28,6 +28,21 @@
@@ -41,7 +41,7 @@ index 3e4393df2..e7d0df064 100644
    ],
    "Cgroups2": {
 diff --git a/libprocessgroup/profiles/task_profiles.json b/libprocessgroup/profiles/task_profiles.json
-index 28902efe8..5919b3d57 100644
+index 28902ef..5919b3d 100644
 --- a/libprocessgroup/profiles/task_profiles.json
 +++ b/libprocessgroup/profiles/task_profiles.json
 @@ -80,7 +80,7 @@
@@ -117,7 +117,7 @@ index 28902efe8..5919b3d57 100644
    ],
  
 diff --git a/rootdir/init.rc b/rootdir/init.rc
-index 0cc129707..59d8fcc57 100644
+index 0cc1297..59d8fcc 100644
 --- a/rootdir/init.rc
 +++ b/rootdir/init.rc
 @@ -438,6 +438,16 @@ on init
@@ -137,6 +137,3 @@ index 0cc129707..59d8fcc57 100644
      # make the PSI monitor accessible to others
      chown system system /proc/pressure/memory
      chmod 0664 /proc/pressure/memory
--- 
-2.51.0
-

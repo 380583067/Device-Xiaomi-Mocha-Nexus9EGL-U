@@ -1,4 +1,4 @@
-From e024577c2fcaec253888e0ff8bc6a6c003626f15 Mon Sep 17 00:00:00 2001
+From ab3d5f4b3c9fdf0090871a6da597b801712bfc66 Mon Sep 17 00:00:00 2001
 From: Dominggoes Isakh <drjisakh@gmail.com>
 Date: Tue, 21 Jan 2025 14:52:01 -0500
 Subject: [PATCH] loader: Support no bpf usecase
@@ -58,6 +58,3 @@ index ae4a36d..01281db 100644
  
  #ifdef __cplusplus
  }  // extern C
--- 
-2.51.0
-
