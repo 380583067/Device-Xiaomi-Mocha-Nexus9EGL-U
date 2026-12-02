@@ -1,0 +1,19 @@
+# [mocha 2026-12-02] Offline-charging diagnostics.
+#
+# `service charger` runs with `stdio_to_kmsg`, because minui reports its
+# framebuffer probe, its flips and every ioctl it fails on through stdout and
+# init sends a service's stdout to /dev/null by default. Without the kmsg copy
+# there is no way to tell "never drew" from "drew somewhere invisible" when the
+# panel stays on the bootloader logo - which is exactly the question that had to
+# be answered for the "offline charging shows nothing" report.
+#
+# Measured before this rule existed (charger_dbg.txt, 2026-12-02):
+#   avc: denied { write } for comm="charger" path="/dev/kmsg_debug"
+#   scontext=u:r:charger:s0 tcontext=u:object_r:kmsg_debug_device:s0 permissive=1
+allow charger kmsg_debug_device:chr_file { w_file_perms getattr ioctl };
+
+# The `on charger` block keeps the device awake and pins CPU0 while the
+# animation runs (see initfiles/init.tn8_common.rc), which needs the wakelock
+# and cpufreq nodes writable from the charger domain once enforcing is on.
+allow charger sysfs_wake_lock:file w_file_perms;
+allow charger sysfs_devices_system_cpu:file rw_file_perms;

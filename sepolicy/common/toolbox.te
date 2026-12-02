@@ -32,3 +32,22 @@ allow toolbox logdr_socket:sock_file write;
 allow toolbox kmsg_device:chr_file read;
 allow toolbox kernel:system syslog_read;
 dontaudit toolbox adb_data_file:file write;
+
+# [mocha 2026-12-02] Offline-charging evidence collector (initfiles/charger_dbg.sh,
+# run from `on charger` through /system/bin/sh, i.e. in the toolbox domain).
+# It has to write its report to /cache and read the battery/graphics state;
+# without these rules the whole collector is denied as soon as enforcing is on,
+# and charger mode would go back to being a black box.
+# Measured denials (charger_dbg.txt, 2026-12-02, 93 lines, permissive=1):
+#   toolbox -> cache_file:file            { write getattr append }
+#   toolbox -> sysfs_batteryinfo:file     { read open }
+#   toolbox -> graphics_device:{dir,chr_file} { read open getattr ioctl }
+#   toolbox -> sysfs_leds:dir             { search }
+#   toolbox -> sysfs:file                 { setattr }      (charger_led.sh chmod)
+allow toolbox cache_file:dir { search write add_name };
+allow toolbox cache_file:file { open read write create getattr append };
+allow toolbox sysfs_batteryinfo:file r_file_perms;
+allow toolbox graphics_device:dir r_dir_perms;
+allow toolbox graphics_device:chr_file rw_file_perms;
+allow toolbox sysfs_leds:dir r_dir_perms;
+allow toolbox sysfs:file setattr;
