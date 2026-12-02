@@ -1,0 +1,392 @@
+From ad39015212c664e0deff1aac8a5a4cc28c9ad788 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Wed, 2 Dec 2026 16:54:42 +0800
+Subject: [PATCH] RenderEngine: convert YUV layers to RGB on the GPU
+
+Every application buffer in this build is composed by the GPU
+(persist.sf.force_gpu_composition exists to dodge the composer blob's
+use-after-free), and neither SkiaRenderEngine nor the Skia in this tree has any
+YUV support: GrAHardwareBufferUtils::GetGLBackendFormat() treats the YV12
+buffer that the Codec2 software decoders hand to the display as an unknown
+format and wraps it as RGBA8. The luma plane was therefore sampled as if it
+were colour, which is why every video played back as a red-only image.
+
+Software-decoded video delivers HAL_PIXEL_FORMAT_YV12 - luma at offset 0, then
+Cr, then Cb, each chroma plane a quarter of the frame and every row padded to
+the allocation stride reported by the buffer. Upload those planes into three
+GL_R8 textures (GL_UNPACK_ROW_LENGTH when the driver is GLES3, a repack
+otherwise) and hand them to Skia as an SkYUVAInfo/SkYUABackendTextures image so
+that the YUVA shader does the conversion while compositing. NV12 and
+Y8Cb8Cr8_420 take the semi-planar path.
+
+The YUV matrix comes from the buffer dataspace (BT.709 and BT.2020 mapped,
+BT.601 limited as the fallback, which is what these decoders tag) and
+debug.re.yuv_cs overrides it for measurement. debug.re.yuv_dump=1 writes the
+uploaded planes to /data/local/tmp once, which is how the layout above was
+verified: a 640x480 test pattern comes back out with the exact Y/U/V values
+that were encoded.
+
+Change-Id: I1f0e2a4b8f0e7d6c5b4a39281706f5e4d3c2b1a0
+---
+ .../skia/compat/GaneshBackendTexture.cpp      | 259 ++++++++++++++++++
+ .../skia/compat/GaneshBackendTexture.h        |  25 ++
+ 2 files changed, 284 insertions(+)
+
+diff --git a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
+index 156ddf5..e9a10ec 100644
+--- a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
++++ b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
+@@ -24,6 +24,8 @@
+ #include <include/gpu/ganesh/GrDirectContext.h>
+ #include <include/gpu/ganesh/SkImageGanesh.h>
+ #include <include/gpu/ganesh/SkSurfaceGanesh.h>
++#include <include/core/SkYUVAInfo.h>
++#include <include/gpu/ganesh/GrYUVABackendTextures.h>
+ #include <include/gpu/ganesh/gl/GrGLBackendSurface.h>
+ #include <include/gpu/ganesh/vk/GrVkBackendSurface.h>
+ #include <include/gpu/ganesh/vk/GrVkTypes.h>
+@@ -31,6 +33,10 @@
+ #include "skia/ColorSpaces.h"
+ #include "skia/compat/SkiaBackendTexture.h"
+ 
++#include <GLES3/gl3.h>
++
++#include <cstring>
++
+ #include <android/hardware_buffer.h>
+ #include <cutils/properties.h>
+ #include <common/trace.h>
+@@ -38,6 +44,231 @@
+ 
+ namespace android::renderengine::skia {
+ 
++// [mocha 2026-12-02] YUV layer support.
++//
++// HAL_PIXEL_FORMAT_YV12 is what the Codec2 software decoders hand to the display
++// on this device: plane 0 is luma, then Cr, then Cb, each chroma plane a quarter
++// of the size and the luma plane padded to the allocation stride. Skia's
++// AHardwareBuffer import has no YUV path, so the buffer used to be wrapped as an
++// RGBA texture and sampled as such (video came out as a red-only image). Upload
++// the three planes into GL_R8 textures and wrap them with SkYUVAInfo instead, so
++// Skia's YUVA shader converts to RGB while compositing.
++
++namespace {
++// Format ids that are not declared by android/hardware_buffer.h but are what the
++// gralloc/codec stack uses for planar YUV.
++constexpr uint32_t kAHardwareBufferFormatYV12 = 0x32315659;  // 'YV12'
++constexpr uint32_t kAHardwareBufferFormatNV12 = 0x3231564e;  // 'NV12'
++
++// 2x2 subsampled planar format with the plane order Y, Cr, Cb (YV12).
++int yuvPlaneLayout(uint32_t format) {
++    switch (format) {
++        case kAHardwareBufferFormatYV12:
++            return 3;  // Y, V, U
++        case kAHardwareBufferFormatNV12:
++        case AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420:
++            return 2;  // Y, UV
++        default:
++            return 0;
++    }
++}
++
++// GLES3 can take a source row stride directly, which saves a full copy of every
++// plane each frame; GLES2 has to be fed tight rows.
++bool glSupportsUnpackRowLength() {
++    static const bool supported = [] {
++        const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
++        return version && strncmp(version, "OpenGL ES 3", 11) == 0;
++    }();
++    return supported;
++}
++
++SkYUVColorSpace yuvColorSpaceForDataspace(ui::Dataspace dataspace) {
++    // debug.re.yuv_cs overrides the matrix while the panel is being validated.
++    char value[PROP_VALUE_MAX] = {};
++    if (__system_property_get("debug.re.yuv_cs", value) > 0) {
++        if (!strcmp(value, "601")) return kRec601_Limited_SkYUVColorSpace;
++        if (!strcmp(value, "709")) return kRec709_Limited_SkYUVColorSpace;
++        if (!strcmp(value, "709full")) return kRec709_Full_SkYUVColorSpace;
++        if (!strcmp(value, "jpeg")) return kJPEG_Full_SkYUVColorSpace;
++    }
++    const uint32_t ds = static_cast<uint32_t>(dataspace);
++    const bool fullRange = (ds & HAL_DATASPACE_RANGE_MASK) == HAL_DATASPACE_RANGE_FULL;
++    switch (ds & HAL_DATASPACE_STANDARD_MASK) {
++        case HAL_DATASPACE_STANDARD_BT709:
++            return fullRange ? kRec709_Full_SkYUVColorSpace : kRec709_Limited_SkYUVColorSpace;
++        case HAL_DATASPACE_STANDARD_BT2020:
++        case HAL_DATASPACE_STANDARD_BT2020_CONSTANT_LUMINANCE:
++            return fullRange ? kBT2020_8bit_Full_SkYUVColorSpace
++                             : kBT2020_8bit_Limited_SkYUVColorSpace;
++        default:
++            return fullRange ? kJPEG_Full_SkYUVColorSpace : kRec601_Limited_SkYUVColorSpace;
++    }
++}
++}  // namespace
++
++bool GaneshBackendTexture::isYuvAHardwareBufferFormat(uint32_t format) {
++    return yuvPlaneLayout(format) != 0;
++}
++
++void GaneshBackendTexture::releaseYuvResources() {
++    if (mYuvTexturesReady) {
++        glDeleteTextures(3, mYuvTextures);
++        mYuvTextures[0] = mYuvTextures[1] = mYuvTextures[2] = 0;
++        mYuvTexturesReady = false;
++    }
++    mYuvScratch.clear();
++}
++
++sk_sp<SkImage> GaneshBackendTexture::makeYuvImage(SkAlphaType,
++                                                  ui::Dataspace dataspace,
++                                                  TextureReleaseProc releaseImageProc,
++                                                  ReleaseContext releaseContext) {
++    SFTRACE_CALL();
++    if (mYuvFailed) {
++        return nullptr;
++    }
++    if (!mYuvBuffer || mGrContext->backend() != GrBackendApi::kOpenGL) {
++        ALOGE("YUV layer without a GL context, skipping");
++        mYuvFailed = true;
++        return nullptr;
++    }
++
++    const int width = static_cast<int>(mYuvWidth);
++    const int height = static_cast<int>(mYuvHeight);
++    const uint32_t yStride = mYuvStride;
++    const bool semiPlanar = yuvPlaneLayout(mYuvFormat) == 2;
++    const uint32_t cStride = semiPlanar ? yStride : yStride / 2;
++    const int cWidth = (width + 1) / 2;
++    const int cHeight = (height + 1) / 2;
++    const size_t ySize = static_cast<size_t>(yStride) * height;
++    const size_t cSize = static_cast<size_t>(cStride) * cHeight;
++
++    void* base = nullptr;
++    const int lockErr = AHardwareBuffer_lock(mYuvBuffer, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN,
++                                            -1 /* no fence */, nullptr, &base);
++    if (lockErr != 0 || base == nullptr) {
++        ALOGE("Cannot lock YUV buffer for reading (err=%d)", lockErr);
++        mYuvFailed = true;
++        return nullptr;
++    }
++
++    const uint8_t* data = static_cast<const uint8_t*>(base);
++    const uint8_t* planeData[3] = {data, nullptr, nullptr};
++    uint32_t planeStride[3] = {yStride, cStride, cStride};
++    int planeWidth[3] = {width, cWidth, cWidth};
++    int planeHeight[3] = {height, cHeight, cHeight};
++    const int numPlanes = semiPlanar ? 2 : 3;
++    if (semiPlanar) {
++        planeData[1] = data + ySize;  // interleaved CbCr
++    } else {
++        // The buffer holds Y, then Cr, then Cb (see the codec2 allocator), which
++        // is what PlaneConfig::kY_V_U expects: plane 1 is V, plane 2 is U.
++        planeData[1] = data + ySize;          // V (Cr)
++        planeData[2] = data + ySize + cSize;  // U (Cb)
++    }
++
++    if (!mYuvTexturesReady) {
++        glGenTextures(3, mYuvTextures);
++        for (int i = 0; i < numPlanes; i++) {
++            glBindTexture(GL_TEXTURE_2D, mYuvTextures[i]);
++            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, planeWidth[i], planeHeight[i], 0, GL_RED,
++                         GL_UNSIGNED_BYTE, nullptr);
++        }
++        mYuvTexturesReady = true;
++    }
++
++    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
++    const bool useRowLength = glSupportsUnpackRowLength();
++    for (int i = 0; i < numPlanes; i++) {
++        const size_t rowBytes = static_cast<size_t>(planeWidth[i]) * (semiPlanar && i == 1 ? 2 : 1);
++        glBindTexture(GL_TEXTURE_2D, mYuvTextures[i]);
++        if (useRowLength && planeStride[i] != rowBytes) {
++            glPixelStorei(GL_UNPACK_ROW_LENGTH, static_cast<GLint>(planeStride[i]));
++            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, planeWidth[i], planeHeight[i], GL_RED,
++                            GL_UNSIGNED_BYTE, planeData[i]);
++            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
++        } else if (planeStride[i] == rowBytes) {
++            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, planeWidth[i], planeHeight[i], GL_RED,
++                            GL_UNSIGNED_BYTE, planeData[i]);
++        } else {
++            // The allocation is padded per row, but a GL upload takes a tight
++            // bitmap, so repack before handing it over.
++            mYuvScratch.resize(rowBytes * planeHeight[i]);
++            for (int row = 0; row < planeHeight[i]; row++) {
++                memcpy(mYuvScratch.data() + row * rowBytes,
++                       planeData[i] + static_cast<size_t>(row) * planeStride[i], rowBytes);
++            }
++            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, planeWidth[i], planeHeight[i], GL_RED,
++                            GL_UNSIGNED_BYTE, mYuvScratch.data());
++        }
++    }
++    // debug.re.yuv_dump: write the uploaded planes once so the buffer layout can
++    // be checked off-device.
++    {
++        char dump[PROP_VALUE_MAX] = {};
++        static bool dumped = false;
++        if (!dumped && __system_property_get("debug.re.yuv_dump", dump) > 0 && dump[0] == '1') {
++            const char* names[3] = {"/data/local/tmp/yuv_p0.bin", "/data/local/tmp/yuv_p1.bin",
++                                    "/data/local/tmp/yuv_p2.bin"};
++            for (int i = 0; i < numPlanes; i++) {
++                FILE* fp = fopen(names[i], "we");
++                if (!fp) continue;
++                const size_t rowBytes =
++                        static_cast<size_t>(planeWidth[i]) * (semiPlanar && i == 1 ? 2 : 1);
++                for (int row = 0; row < planeHeight[i]; row++) {
++                    fwrite(planeData[i] + static_cast<size_t>(row) * planeStride[i], 1, rowBytes,
++                           fp);
++                }
++                fclose(fp);
++            }
++            dumped = true;
++            ALOGI("Dumped YUV planes w=%d h=%d yStride=%u cStride=%u", width, height, yStride,
++                  cStride);
++        }
++    }
++    const GLenum glErr = glGetError();
++    AHardwareBuffer_unlock(mYuvBuffer, nullptr);
++    // Our raw GL calls bypassed Ganesh's state tracker; make it re-read the
++    // bindings before it records anything.
++    mGrContext->resetContext(kTextureBinding_GrGLBackendState);
++
++    if (glErr != GL_NO_ERROR) {
++        ALOGE("YUV plane upload failed (%#x), skipping layer", glErr);
++        mYuvFailed = true;
++        return nullptr;
++    }
++
++    GrBackendTexture planes[SkYUVAInfo::kMaxPlanes];
++    for (int i = 0; i < numPlanes; i++) {
++        GrGLTextureInfo textureInfo;
++        textureInfo.fID = mYuvTextures[i];
++        textureInfo.fTarget = GL_TEXTURE_2D;
++        textureInfo.fFormat = GL_R8;
++        textureInfo.fProtected = skgpu::Protected::kNo;
++        planes[i] = GrBackendTextures::MakeGL(planeWidth[i], planeHeight[i],
++                                              skgpu::Mipmapped::kNo, textureInfo);
++    }
++
++    const SkYUVAInfo yuvaInfo(SkISize::Make(width, height),
++                              semiPlanar ? SkYUVAInfo::PlaneConfig::kY_UV
++                                         : SkYUVAInfo::PlaneConfig::kY_V_U,
++                              SkYUVAInfo::Subsampling::k420, yuvColorSpaceForDataspace(dataspace));
++    const GrYUVABackendTextures yuvaTextures(yuvaInfo, planes, kTopLeft_GrSurfaceOrigin);
++    sk_sp<SkImage> image = SkImages::TextureFromYUVATextures(mGrContext.get(), yuvaTextures,
++                                                            toSkColorSpace(dataspace),
++                                                            releaseImageProc, releaseContext);
++    if (!image) {
++        ALOGE("Unable to wrap YUV planes into an SkImage, skipping layer");
++        mYuvFailed = true;
++    }
++    return image;
++}
++
+ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
+                                            AHardwareBuffer* buffer, bool isOutputBuffer)
+       : SkiaBackendTexture(buffer, isOutputBuffer), mGrContext(grContext) {
+@@ -46,6 +277,23 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
+     AHardwareBuffer_describe(buffer, &desc);
+     const bool createProtectedImage = 0 != (desc.usage & AHARDWAREBUFFER_USAGE_PROTECTED_CONTENT);
+ 
++    // [mocha 2026-12-02] YUV buffers cannot be expressed as a single GL texture.
++    // Keep a reference to the buffer and upload its planes in makeImage().
++    if (isYuvAHardwareBufferFormat(desc.format)) {
++        mYuvFormat = desc.format;
++        mYuvWidth = desc.width;
++        mYuvHeight = desc.height;
++        mYuvStride = desc.stride ? desc.stride : desc.width;
++        AHardwareBuffer_acquire(buffer);
++        mYuvBuffer = buffer;
++        static int logged = 0;
++        if (logged++ < 3) {
++            ALOGI("YUV layer %ux%u stride=%u format=%#x", mYuvWidth, mYuvHeight, mYuvStride,
++                  mYuvFormat);
++        }
++        return;
++    }
++
+     GrBackendFormat backendFormat;
+     const GrBackendApi graphicsApi = grContext->backend();
+     if (graphicsApi == GrBackendApi::kOpenGL) {
+@@ -84,6 +332,14 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
+ }
+ 
+ GaneshBackendTexture::~GaneshBackendTexture() {
++    if (isYuvBuffer()) {
++        releaseYuvResources();
++        if (mYuvBuffer) {
++            AHardwareBuffer_release(mYuvBuffer);
++            mYuvBuffer = nullptr;
++        }
++        return;
++    }
+     if (mBackendTexture.isValid()) {
+         // [mocha 2026-11-29] Unconditionally leak the GL image: mDeleteProc
+         // tears down an AHB-backed texture through the blob's EGL/GLES, and
+@@ -113,6 +369,9 @@ GaneshBackendTexture::~GaneshBackendTexture() {
+ sk_sp<SkImage> GaneshBackendTexture::makeImage(SkAlphaType alphaType, ui::Dataspace dataspace,
+                                                TextureReleaseProc releaseImageProc,
+                                                ReleaseContext releaseContext) {
++    if (isYuvBuffer()) {
++        return makeYuvImage(alphaType, dataspace, releaseImageProc, releaseContext);
++    }
+     // [mocha 2026-11-30] A failed texture's image ctx is half-initialized by
+     // the blob's EGL; running mUpdateProc on it executes Skia GL calls through
+     // a garbage context and corrupts the process heap (SF SIGSEGV inside
+diff --git a/libs/renderengine/skia/compat/GaneshBackendTexture.h b/libs/renderengine/skia/compat/GaneshBackendTexture.h
+index 7c16575..bfda064 100644
+--- a/libs/renderengine/skia/compat/GaneshBackendTexture.h
++++ b/libs/renderengine/skia/compat/GaneshBackendTexture.h
+@@ -25,6 +25,8 @@
+ 
+ #include <android-base/macros.h>
+ 
++#include <vector>
++
+ namespace android::renderengine::skia {
+ 
+ class GaneshBackendTexture : public SkiaBackendTexture {
+@@ -47,6 +49,18 @@ private:
+ 
+     void logFatalTexture(const char* msg, ui::Dataspace dataspace, SkColorType colorType);
+ 
++    // [mocha 2026-12-02] YUV (planar/semi-planar) layers. Skia has no import path
++    // for a YUV AHardwareBuffer: GetGLBackendFormat() falls into its "unknown
++    // format" branch and the frame is sampled as if it were RGBA, which paints
++    // software-decoded video as a red-only image. We instead upload the planes
++    // into three GL_R8 textures and let Skia's YUVA shader do the YUV->RGB
++    // conversion when the layer is composited.
++    bool isYuvBuffer() const { return mYuvFormat != 0; }
++    static bool isYuvAHardwareBufferFormat(uint32_t format);
++    sk_sp<SkImage> makeYuvImage(SkAlphaType alphaType, ui::Dataspace dataspace,
++                                TextureReleaseProc releaseImageProc, ReleaseContext releaseContext);
++    void releaseYuvResources();
++
+     const sk_sp<GrDirectContext> mGrContext;
+     GrBackendTexture mBackendTexture;
+     GrAHardwareBufferUtils::DeleteImageProc mDeleteProc;
+@@ -55,6 +69,17 @@ private:
+     // [mocha 2026-11-29] set when SkImage creation failed; guards the
+     // destructor against the blob's half-initialized image ctx (SIGBUS).
+     bool mImageFailed = false;
++
++    // [mocha 2026-12-02] YUV state (see isYuvBuffer()).
++    AHardwareBuffer* mYuvBuffer = nullptr;
++    uint32_t mYuvFormat = 0;
++    uint32_t mYuvWidth = 0;
++    uint32_t mYuvHeight = 0;
++    uint32_t mYuvStride = 0;
++    uint32_t mYuvTextures[3] = {0, 0, 0};
++    bool mYuvTexturesReady = false;
++    bool mYuvFailed = false;
++    std::vector<uint8_t> mYuvScratch;
+ };
+ 
+ } // namespace android::renderengine::skia
+-- 
+2.53.0
+
