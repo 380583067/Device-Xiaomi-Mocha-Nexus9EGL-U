@@ -1,0 +1,37 @@
+# mocha_nosleep - keeps the board out of LP0 deep suspend and leaves the CPU
+# cores in the clock-gated idle state instead (rootfs/mocha_nosleep.sh).
+#
+# Why: this e1780 board occasionally fails to come back from LP0 ("sleep
+# death": screen dead, no adb, only a long power-button press recovers it).
+# Holding a wakelock named mocha_deepidle for the whole uptime aborts the
+# suspend path before the PM core reaches LP0; the CPUs then idle at their
+# lowest clock-gated state, which the device survives.
+#
+# Why its own domain: on this tree /system/bin/sh is the NVIDIA toolbox
+# binary, so a service started without an explicit label ends up in the
+# toolbox domain (init has an automatic transition for toolbox_exec) and gets
+# denied when the script reports sys.mocha_nosleep.state. Labelling the script
+# gives the service a domain that keeps the small rule set below, and nothing
+# else runs as it.
+#
+# Gate: persist.sys.mocha_nosleep=0 restores stock power behaviour (the script
+# releases the wakelock and re-enables the gated idle states).
+type mocha_nosleep, domain;
+type mocha_nosleep_exec, exec_type, file_type, system_file_type;
+
+init_daemon_domain(mocha_nosleep)
+
+# The script publishes its state as sys.mocha_nosleep.state so it can be
+# checked with getprop.
+set_prop(mocha_nosleep, system_prop)
+
+# /sys/power/wake_lock and wake_unlock: take and release the wakelock.
+allow mocha_nosleep sysfs_wake_lock:file rw_file_perms;
+
+# /sys/devices/system/cpu/cpu*/cpuidle/state*/disable: keep state0 only.
+allow mocha_nosleep sysfs_devices_system_cpu:file rw_file_perms;
+
+# Run the shell, getprop and log binaries the script calls.
+allow mocha_nosleep system_file:file { execute execute_no_trans getattr open read map };
+# root-owned sysfs files the script writes are 0644 root:root.
+allow mocha_nosleep self:capability { dac_override };

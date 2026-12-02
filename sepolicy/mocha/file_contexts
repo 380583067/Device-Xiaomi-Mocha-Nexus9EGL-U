@@ -10,3 +10,7 @@
 # [HongGuo crash fix 2026-11-26] dedicated domain for the app-cache tmpfs
 # watcher (see mocha_cache_tmpfs.te - MLS-trusted to reach app_data_file).
 /system/bin/mocha_cache_tmpfsd            u:object_r:mocha_cache_tmpfs_exec:s0
+# [mocha 2026-12-02] deep-sleep guard: own domain, because /system/bin/sh is
+# the toolbox binary here and the service would otherwise run as toolbox and be
+# denied when it reports its state (see mocha_nosleep.te).
+/system/bin/mocha_nosleep\.sh         u:object_r:mocha_nosleep_exec:s0
