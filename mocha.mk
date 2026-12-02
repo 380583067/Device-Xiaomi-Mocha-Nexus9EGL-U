@@ -782,3 +782,11 @@ PRODUCT_SYSTEM_PROPERTIES += \
 # PRODUCT_COPY_FILES += \
 #     device/xiaomi/mocha/rootfs/mocha_bootwatch.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mocha_bootwatch.rc \
 #     device/xiaomi/mocha/rootfs/mocha_bootwatch.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/mocha_bootwatch.sh
+
+# [2026-12-02 sleep-death fix] The board can sleep-death in LP0 (screen dead, no
+# adb, power-button hold required). Hold the device out of deep suspend and keep
+# the CPUs clock-gated instead; gate with persist.sys.mocha_nosleep=0. See
+# rootfs/mocha_nosleep.sh for details.
+PRODUCT_COPY_FILES += \
+    device/xiaomi/mocha/rootfs/mocha_nosleep.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mocha_nosleep.rc \
+    device/xiaomi/mocha/rootfs/mocha_nosleep.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/mocha_nosleep.sh

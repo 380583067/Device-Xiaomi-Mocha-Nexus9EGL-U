@@ -1,0 +1,107 @@
+From 70e684b71b6dda100d16dcea37f156ff8b5b2741 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Wed, 2 Dec 2026 14:12:53 +0800
+Subject: [PATCH] bt audio: hold a wakelock while an A2DP stream is started
+
+During playback every LP0 suspend attempt on mocha is aborted within tens
+of milliseconds by the Bluetooth chip's host_wake line (UART traffic keeps
+arriving), but each suspend/resume cycle stalls the audio pipeline. With a
+screen-off stream, the suspend/restart churn combined with an AudioFlinger
+track underrun leaves the user with music that stutters in bursts.
+
+Hold the "bt_audio_streaming" kernel wakelock between streamStarted
+(SUCCESS) and streamSuspended/endSession instead, so the SoC never tries
+to suspend while audio is actually flowing. Idle gaps and ended sessions
+release the lock again, so the device still sleeps whenever nothing is
+playing.
+
+Equivalent to the bluedroid_pm wake management the stock vendor stack
+performed.
+
+Change-Id: I92448fe56d4c265b5fa271dd8f49871a24070382
+---
+ .../2.1/default/BluetoothAudioProvider.cpp    | 35 +++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+
+diff --git a/bluetooth/audio/2.1/default/BluetoothAudioProvider.cpp b/bluetooth/audio/2.1/default/BluetoothAudioProvider.cpp
+index 38889ae..06e7c80 100644
+--- a/bluetooth/audio/2.1/default/BluetoothAudioProvider.cpp
++++ b/bluetooth/audio/2.1/default/BluetoothAudioProvider.cpp
+@@ -20,6 +20,8 @@
+ 
+ #include <android-base/logging.h>
+ 
++#include <fstream>
++
+ #include "BluetoothAudioSessionReport_2_1.h"
+ #include "BluetoothAudioSupportedCodecsDB_2_1.h"
+ 
+@@ -37,11 +39,37 @@ using ::android::hardware::Void;
+ 
+ using DataMQ = MessageQueue<uint8_t, kSynchronizedReadWrite>;
+ 
++/*
++ * mocha: keep the SoC out of suspend while A2DP data is flowing. Each
++ * suspend attempt during playback is aborted within tens of milliseconds by
++ * the Bluetooth chip's host_wake line (UART traffic keeps arriving), but
++ * every suspend/resume cycle stalls the audio pipeline, and with a stream
++ * restart in between the user hears the music stutter whenever the screen
++ * is locked. Holding a kernel wakelock for the duration of the stream is
++ * the equivalent of what the stock vendor stack did through bluedroid_pm.
++ * The lock is released while the stream is suspended or the session ends,
++ * so idle gaps still let the device sleep.
++ */
++static void streaming_wakelock(bool acquire) {
++  const char* path = acquire ? "/sys/power/wake_lock" : "/sys/power/wake_unlock";
++  std::ofstream wl(path, std::ofstream::out);
++  if (wl.is_open()) {
++    wl << "bt_audio_streaming" << std::endl;
++    if (!wl.good()) {
++      LOG(WARNING) << "streaming_wakelock(" << (acquire ? "lock" : "unlock")
++                   << ") failed";
++    }
++  } else {
++    LOG(WARNING) << "streaming_wakelock cannot open " << path;
++  }
++}
++
+ void BluetoothAudioDeathRecipient::serviceDied(
+     uint64_t cookie __unused,
+     const wp<::android::hidl::base::V1_0::IBase>& who __unused) {
+   LOG(ERROR) << "BluetoothAudioDeathRecipient::" << __func__
+              << " - BluetoothAudio Service died";
++  streaming_wakelock(false);
+   provider_->endSession();
+ }
+ 
+@@ -107,6 +135,9 @@ Return<void> BluetoothAudioProvider::streamStarted(
+   if (stack_iface_) {
+     BluetoothAudioSessionReport_2_1::ReportControlStatus(session_type_, true,
+                                                          status);
++    if (status == BluetoothAudioStatus::SUCCESS) {
++      streaming_wakelock(true);
++    }
+   } else {
+     LOG(WARNING) << __func__ << " - SessionType=" << toString(session_type_)
+                  << ", status=" << toString(status) << " has NO session";
+@@ -127,6 +158,7 @@ Return<void> BluetoothAudioProvider::streamSuspended(
+   if (stack_iface_) {
+     BluetoothAudioSessionReport_2_1::ReportControlStatus(session_type_, false,
+                                                          status);
++    streaming_wakelock(false);
+   } else {
+     LOG(WARNING) << __func__ << " - SessionType=" << toString(session_type_)
+                  << ", status=" << toString(status) << " has NO session";
+@@ -146,6 +178,9 @@ Return<void> BluetoothAudioProvider::endSession() {
+               << " has NO session";
+   }
+ 
++  /* Make sure the streaming wakelock never outlives the session */
++  streaming_wakelock(false);
++
+   /**
+    * Clean up the audio platform as remote audio device is no
+    * longer active
+-- 
+2.53.0
+

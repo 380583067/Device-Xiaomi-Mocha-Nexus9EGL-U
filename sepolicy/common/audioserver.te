@@ -28,3 +28,8 @@ allow audioserver frostaudiortp:unix_dgram_socket { sendto read write setopt };
 # access to frost routing property audio.frost_routing.priority
 set_prop(audioserver, frost_routing_prop)
 get_prop(audioserver, vendor_default_prop)
+
+# [sleep-death fix 2026-12-02] The bluetooth audio HAL (built into audioserver)
+# holds the "bt_audio_streaming" kernel wakelock while an A2DP stream is
+# started, so LP0 suspend cannot stall playback mid-stream.
+allow audioserver sysfs_wake_lock:file rw_file_perms;

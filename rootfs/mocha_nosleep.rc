@@ -1,0 +1,8 @@
+# [2026-12-02 sleep-death fix] See rootfs/mocha_nosleep.sh: hold the device out
+# of LP0 deep sleep (which can sleep-death the board) and keep the CPUs in the
+# clock-gated idle state instead. Gate with persist.sys.mocha_nosleep=0.
+service mocha_nosleep /system/bin/mocha_nosleep.sh
+    class late_start
+    user root
+    group root
+    oneshot
