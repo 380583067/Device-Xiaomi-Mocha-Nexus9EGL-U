@@ -1,7 +1,0 @@
-# [2026-11-30 unattended-debug] 15-minute fuse: during headless bring-up, fall
-# back to TWRP so logs can be pulled and a new build flashed remotely.
-service mocha_bootwatch /system/bin/mocha_bootwatch.sh
-    class late_start
-    user root
-    group root
-    oneshot

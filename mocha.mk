@@ -768,20 +768,22 @@ PRODUCT_BROKEN_VERIFY_USES_LIBRARIES := true
 # software-composited 2 GB board its JIT warm-up shows as visible jank.
 PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI
 
-# [2026-11-30 unattended-debug] headless bring-up: nobody is at the tablet to
-# tap "Allow USB debugging", so system-mode adb would sit unauthorised forever.
-# Disable adb auth (userdebug tree; adb root still requires ro.debuggable=1,
-# which userdebug already has).
+# [2026-11-30 unattended-debug] headless operation: nobody is at the tablet to
+# tap "Allow USB debugging", so adbd must not demand authorisation. Combined
+# with persist.sys.usb.config=adb,mtp (lineage_mocha.mk) and
+# persist.service.adb.enable=1 (system.prop) this makes adb usable from the
+# first boot after a flash, without touching the device.
+# Gated on the build variant: a user build keeps ro.adb.secure=1 and relies on
+# the host key pre-seeded into /data/misc/adb/adb_keys.
+ifneq ($(TARGET_BUILD_VARIANT),user)
 PRODUCT_SYSTEM_PROPERTIES += \
     ro.adb.secure=0
+endif
 
-# [2026-11-30 unattended-debug] The 15-minute fuse (mocha_bootwatch) is no longer
-# installed: it was only there for headless bring-up, and it reboots to TWRP by
-# design once its heartbeat file goes stale. The script is kept in rootfs/ so it
-# can be re-enabled by copying it back here when nobody is at the device.
-# PRODUCT_COPY_FILES += \
-#     device/xiaomi/mocha/rootfs/mocha_bootwatch.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mocha_bootwatch.rc \
-#     device/xiaomi/mocha/rootfs/mocha_bootwatch.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/mocha_bootwatch.sh
+# [2026-12-02 cleanup] The 15-minute "bootwatch" fuse (a headless bring-up aid
+# that rebooted to TWRP once its heartbeat file went stale) has been removed
+# together with its init script: it is a debug-only service whose failure mode
+# is a reboot, and nobody needs it now that adb comes up on every boot.
 
 # [2026-12-02 sleep-death fix] The board can sleep-death in LP0 (screen dead, no
 # adb, power-button hold required). Hold the device out of deep suspend and keep
