@@ -48,7 +48,9 @@ for ((i=${#PL_PATCHES[@]} - 1; i >= 0; i--)); do
     fi
 
     if pl_is_applied "$patch"; then
-        if git -C "$(pl_repo_path "$patch")" apply --reverse "$patch"; then
+        reverse_args=(--reverse)
+        (( PL_3WAY )) && reverse_args+=(--3way)
+        if git -C "$(pl_repo_path "$patch")" apply "${reverse_args[@]}" "$patch"; then
             printf 'REVERSED %s\n' "$relative_patch"
             undone+=("$patch")
         else

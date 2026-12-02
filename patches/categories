@@ -10,8 +10,9 @@
 # for selective runs such as: check.sh --category bpf
 
 # The no-BPF series makes the A15 network stack, netd, keystore and the
-# connectivity module survive a 3.10 kernel without eBPF (and with the bpf()
-# syscall stubbed out to stop the 32-bit Tegra K1 memory corruption).
+# connectivity module survive a 3.10 kernel without eBPF (the kernel keeps
+# CONFIG_BPF_SYSCALL and routes the syscall back to sys_ni_syscall, because the
+# 32-bit ARM bpf() implementation corrupts kernel memory on this board).
 bpf      packages/modules/Connectivity
 bpf      packages/modules/NetworkStack
 bpf      packages/modules/DnsResolver
@@ -22,48 +23,55 @@ bpf      system/security
 
 # WiFi on this tree: the legacy bcmdhd HIDL service restored in
 # hardware/lineage/interfaces, the upstream HIDL implementation that A15
-# removed from hardware/interfaces, and the bcmdhd wifi_hal fixes that keep the
-# HAL alive when the framework calls it before wlan0 exists.
+# removed from hardware/interfaces, the bcmdhd wifi_hal fixes that keep the HAL
+# alive when the framework calls it before wlan0 exists, and the software-PNO
+# default that lets the framework reconnect without hardware scan offload.
 wifi     hardware/lineage/interfaces
 wifi     hardware/interfaces
 wifi     hardware/broadcom/wlan
 wifi     packages/modules/Wifi
 
 # Build tooling: the javaparser 3.25.10 upgrade (A15 system_server uses Java 14
-# syntax), the handheld_system product trimming, the target_files zip fix, and
-# the soong_ui logger change that stops trace/log rotation from exhausting the
-# host's file-removal quota mid-build.
+# syntax), the protologtool adaptation it needs, the handheld_system product
+# trimming, the target_files zip and uncompressed-APEX fixes, the soong_ui
+# logger change that stops trace/log rotation from exhausting the host's
+# file-removal quota mid-build, and the link-type downgrade without which the
+# 32-bit build refuses to link the prebuilt HALs.
 build    build/soong
 build    build/make
 build    external/javaparser
 build    frameworks/base
 
-# frameworks/av is one source project, so camera HAL and Codec2 cannot be split
-# by prefix: 0001 is the mocha camera parameter passthrough, 0002 is the Codec2
-# YV12 plane geometry fix.
+# frameworks/av is one source project, so Codec2 and camera cannot be split by
+# prefix: 0001 is the Codec2 YV12 plane geometry fix for the padded Tegra
+# gralloc allocations.
 av       frameworks/av
 
 # Software H.264 on this 32-bit build: the NEON decoder paths corrupt output
-# (rows 6-7 of every 16-row block), so the plain-C paths are selected instead.
+# (rows 6-7 of every 16-row block), so the plain-C paths are selected instead;
+# 0002 pins -O1 on the decoder while that codegen bug is being isolated.
 codec    external/libavc
 
 # FM radio: Android 15's audio policy refuses the 44.1 kHz stereo PCM16 record
-# configuration, so getMinBufferSize() returns -2 and FmService crashed in the
-# AudioRecord constructor. The patch falls back to a sane buffer size.
+# configuration (getMinBufferSize() returns -2 and FmService crashed in the
+# AudioRecord constructor), the JNI needs a Broadcom V4L2 branch for this
+# device's /dev/radio0, and the speaker/headset switch has to reach the HAL.
 fm       packages/apps/FMRadio
 
 # SurfaceFlinger / RenderEngine on the Tegra K1: gpuservice and HWC
-# backpressure tuning from the galaxys7 set, the GraphicBuffer layout that the
-# 2015 gralloc blob needs, the RenderEngine lifetime fixes, and the two pieces
-# that finally make composition work on this EGL stack:
+# backpressure tuning, the GraphicBuffer layout that the 2015 gralloc blob
+# needs, the RenderEngine lifetime fixes, and the two pieces that finally make
+# composition work on this EGL stack:
 #   - Skia binds AHardwareBuffer layers as GL_TEXTURE_2D (Ganesh cannot sample
 #     GL_TEXTURE_EXTERNAL_OES, so every layer used to be skipped -> black screen)
-#   - SurfaceFlinger honours persist.sf.force_gpu_composition again (the Tegra
-#     composer blob UAFs in NvGrDecompressBuffer -> crash loop)
+#   - YUV (YV12) layers are converted to RGB in the GPU path, because neither
+#     this RenderEngine nor this Skia has a YUV import and software-decoded
+#     video otherwise composites as a red-only image
 display  frameworks/native
 display  external/skia
 
-# Bluetooth: the GD stack aborts when the 3.10 kernel refuses SCHED_FIFO.
+# Bluetooth: the GD stack aborts when the 3.10 kernel refuses SCHED_FIFO, and
+# A2DP needs a wakelock of its own or the stream starves while the screen is off.
 bluetooth packages/modules/Bluetooth
 
 # Runtime compatibility shims: ART falls back to RWX JIT pages because the
@@ -76,12 +84,13 @@ runtime  external/boringssl
 # blocking endpoint I/O or the host never gets past "offline".
 usb      packages/modules/adb
 
-# Kernel changes are not carried here: kernel/xiaomi/mocha is its own project on
-# github.com/380583067/mocha-R21.8, so the commits live in that repository and a
-# repo sync already brings them in. The same holds for this device tree and for
-# the vendor blob repository.
+# Kernel, device and vendor changes are not carried here: kernel/xiaomi/mocha,
+# device/xiaomi/mocha and vendor/xiaomi/mocha are separate Git projects on
+# github.com/380583067, so their changes are ordinary commits there and a repo
+# sync already brings them in. Only the projects a sync would overwrite need a
+# patch in this directory.
 
 # lmkd reads /proc/zoneinfo for free-memory bookkeeping; on a 3.10 kernel there
-# is no "per-node stats" section so the parser skipped everything and never killed
-# processes under memory pressure.
+# is no "per-node stats" section, so the parser skipped everything and never
+# killed processes under memory pressure.
 memory   system/memory

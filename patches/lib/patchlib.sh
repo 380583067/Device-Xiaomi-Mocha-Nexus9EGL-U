@@ -25,11 +25,13 @@ pl_init() {
     PL_CATEGORY=""
     PL_LIST=0
     PL_DRY_RUN=0
+    PL_3WAY=0
 }
 
 pl_usage() {
     cat <<EOF
 usage: $(basename "$0") [--only <repo path>] [--category <name>] [--list] [--dry-run]
+                       [--3way]
 
   --only <repo path>  restrict the run to one source project,
                       e.g. --only frameworks/av
@@ -38,6 +40,9 @@ usage: $(basename "$0") [--only <repo path>] [--category <name>] [--list] [--dry
   --list              print the series grouped by category, then exit
   --dry-run           report what would happen and change nothing
                       (check.sh is always dry; install/uninstall honour this)
+  --3way              install/uninstall only: use git apply --3way so a patch
+                      still applies after upstream moved the surrounding code
+                      (merge conflicts are left in the worktree for inspection)
 EOF
 }
 
@@ -60,6 +65,10 @@ pl_parse_args() {
                 ;;
             --dry-run)
                 PL_DRY_RUN=1
+                shift
+                ;;
+            --3way)
+                PL_3WAY=1
                 shift
                 ;;
             -h|--help)
@@ -127,11 +136,19 @@ pl_collect() {
 }
 
 pl_list() {
-    local patch rel repo
+    local patch rel repo category current=""
+    # Grouped by category so the output doubles as the series documentation;
+    # inside a category the patches stay in apply order.
+    local -A by_category=()
     for patch in "${PL_PATCHES[@]}"; do
         rel="${patch#"$PL_ROOT"/}"
         repo="${rel%/*}"
-        printf '%-8s %s\n' "$(pl_category_of "$repo" "$rel")" "$rel"
+        category="$(pl_category_of "$repo" "$rel")"
+        by_category[$category]+="$rel"$'\n'
+    done
+    for category in $(printf '%s\n' "${!by_category[@]}" | sort); do
+        printf '%s:\n' "$category"
+        printf '%s' "${by_category[$category]}" | sed 's/^/  /'
     done
 }
 
@@ -221,19 +238,18 @@ pl_rebuild_hint() {
     # Keep the keys in sync with patches/categories; anything unknown falls back
     # to a full OTA build.
     local -A hints=(
-        [kernel]="m -j13 bootimage   # then flash boot.img (LNX partition)"
-        [av]="m -j22 libstagefright libcodec2_vndk   # or a full OTA for the APEX copy"
-        [codec]="m -j22 libstagefright_soft_avcdec libcodec2_soft_avcdec"
-        [display]="m -j22 surfaceflinger libui libEGL   # RenderEngine is inside surfaceflinger"
-        [wifi]="m -j22 libwifi-hal-bcm android.hardware.wifi-service"
-        [bluetooth]="m -j22 libbluetooth"
-        [bpf]="m -j22 netd libnetd_client   # plus a full OTA for the APEX modules"
-        [fm]="m -j22 FMRadio"
-        [usb]="m -j22 adbd   # adbd lives in system/apex/com.android.adbd.apex"
-        [runtime]="m -j22 libcrypto   # art changes need a full OTA"
-        [build]="m -j16 otapackage   # build-system edits only take effect on a full build"
-        [memory]="m -j22 lmkd"
-        [other]="m -j16 otapackage"
+        [av]="m -j16 libstagefright libcodec2_vndk   # or a full OTA for the APEX copy"
+        [codec]="m -j16 libstagefright_soft_avcdec libcodec2_soft_avcdec"
+        [display]="m -j16 surfaceflinger libui libEGL   # RenderEngine lives inside surfaceflinger"
+        [wifi]="m -j16 libwifi-hal-bcm android.hardware.wifi-service"
+        [bluetooth]="m -j16 libbluetooth"
+        [bpf]="m -j16 netd libnetd_client   # plus a full OTA for the APEX modules"
+        [fm]="m -j16 FMRadio"
+        [usb]="m -j16 adbd   # adbd lives in system/apex/com.android.adbd.apex"
+        [runtime]="m -j16 libcrypto   # art changes need a full OTA"
+        [build]="m bacon -j11   # build-system edits only take effect on a full build"
+        [memory]="m -j16 lmkd"
+        [other]="m bacon -j11"
     )
     local -A wanted=()
     for patch in "${PL_PATCHES[@]}"; do

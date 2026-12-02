@@ -43,6 +43,7 @@ errors=0
 patch_count=0
 ready=0
 applied=0
+not_reversible=0
 
 for patch in "${PL_PATCHES[@]}"; do
     relative_patch="$(pl_display "$patch")"
@@ -74,7 +75,14 @@ for patch in "${PL_PATCHES[@]}"; do
     scratch="${SCRATCH[$repo_relative]}"
 
     if pl_is_applied "$patch"; then
-        printf 'APPLIED  %s\n' "$relative_patch"
+        # An applied patch must also undo cleanly, otherwise uninstall.sh can
+        # only skip it (committed in project history) and the series is stuck.
+        if git -C "$repo_path" apply --reverse --check "$patch" >/dev/null 2>&1; then
+            printf 'APPLIED  %s\n' "$relative_patch"
+        else
+            printf 'APPLIED* %s (in project history, reverse needs a git revert)\n' "$relative_patch"
+            not_reversible=$((not_reversible + 1))
+        fi
         applied=$((applied + 1))
     elif git -C "$scratch" apply --check "$patch" >/dev/null 2>&1; then
         if git -C "$scratch" apply "$patch"; then
@@ -101,6 +109,10 @@ fi
 
 printf '\nChecked %d patch(es): %d already applied, %d ready to apply, %d covered.\n' \
     "$patch_count" "$applied" "$ready" "$((patch_count - applied - ready))"
+if (( not_reversible != 0 )); then
+    printf '%d applied patch(es) live in project history (marked APPLIED*); uninstall.sh will skip them.\n' \
+        "$not_reversible"
+fi
 printf 'Across these categories:\n'
 pl_category_summary
 printf '\nThe source worktrees and real Git indexes were not changed.\n'

@@ -19,92 +19,88 @@ Layout
 
 `<repo path>` is the project path inside the Android tree, so
 `frameworks/av/*.patch` targets `$ANDROID_TOP/frameworks/av`. `NNNN` is the
-apply position inside that project and `-<slug>` repeats the commit subject.
-The scripts glob `*.patch`, sort by path and apply in that order, so the
-numeric prefix alone decides the order within one project.
+apply position inside that project and is contiguous from 0001; `-<slug>` is
+the commit subject. The scripts glob `*.patch`, sort by path and apply in that
+order, so the numeric prefix alone decides the order within one project. Every
+file is a `git format-patch` output, so it carries the full commit message -
+that text is the documentation for why the change exists.
+
+Scripts
+-------
+
+  patches/check.sh        validate the whole series; changes nothing
+  patches/install.sh      apply it after a repo sync
+  patches/uninstall.sh    reverse it again
+
+Common options (parsed by `lib/patchlib.sh`):
+
+  --only <repo path>      just one source project, e.g. --only frameworks/av
+  --category <name>       just one category, e.g. --category display
+  --list                  print the series grouped by category, then exit
+  --dry-run               print what would happen, change nothing
+  --3way                  install/uninstall: git apply --3way when upstream
+                          moved the surrounding code
+
+`check.sh` applies each patch to a scratch copy of only the files the series
+touches, so a later patch sees the earlier ones and dependent patches are
+validated in install order. A patch that is already in the worktree prints
+`APPLIED`, one that would apply prints `READY`, one that is already brought in
+by an earlier patch prints `COVERED`, anything else is a `CONFLICT` and makes
+the script exit non-zero. `APPLIED*` marks a change that lives in the project
+history as a commit: uninstall cannot reverse those (it prints `SKIP`, use
+`git revert`), which is expected on a tree that has been building for a while.
+
+`install.sh` runs `check.sh` first and refuses to touch anything if the series
+does not apply; if a later patch fails anyway, everything it installed in that
+run is rolled back, keeping pre-existing local work intact. `uninstall.sh`
+walks the series backwards for the same reason and never runs `git checkout` or
+`git clean`.
+
+After installing, the scripts print which modules each touched category needs
+rebuilt (or a full OTA when only a full build can pick the change up).
 
 Categories
 ----------
 
 The directory layout is dictated by where a patch applies, so the functional
-grouping lives in `patches/categories` instead:
+grouping lives in `patches/categories`:
 
-  bpf     the no-eBPF survival series for the 3.10 kernel: system/bpf loader,
-          system/core cgroupv2, system/netd, system/security (keystore),
-          packages/modules/{Connectivity,NetworkStack,DnsResolver}. The kernel
-          keeps CONFIG_BPF_SYSCALL=y but routes syscall 386 back to
-          sys_ni_syscall, so bpf() is unreachable and netbpfload plus every
-          BpfMap user must tolerate ENOSYS / missing maps instead of aborting.
-          The 32-bit ARM bpf() implementation corrupts kernel memory on this
-          device, which is why it can never be reached.
-  wifi    hardware/interfaces/0001 (restore the HIDL WiFi HAL that A15
-          removed), hardware/lineage/interfaces/0001 (restore
-          wifi@1.0-service.legacy for bcmdhd, rebuilt against the 22.2
-          libwifi-hal-bcm static library), hardware/broadcom/wlan/0001 (the
-          HAL survives framework calls that arrive before wlan0 exists).
-  build   external/javaparser/0001 (upgrade javaparser-core to 3.25.10 for
-          Java 14+ syntax - switch expressions / records in system_server),
-          frameworks/base/0001-0002 (cgroup failure tolerance in zygote and
-          ProcessList; protologtool per-thread RAW parser configuration for
-          javaparser 3.25), build/make/0001-0004 (galaxys7 hack, target_files
-          zip without symlink following, uncompressed APEX, handheld_system
-          trimming) and build/soong/0001 (soong_ui truncates its trace/log in
-          place instead of rotating, which used to exhaust the build host's
-          file-removal quota mid-build).
-  av      frameworks/av/0001 (vendor CameraParameter passthrough used by the
-          mocha camera HAL) and frameworks/av/0002 (Codec2 YV12 plane geometry
-          for these power-of-two padded gralloc buffers).
-  codec   external/libavc/0001-0002: the NEON decoder paths corrupt output on
-          this 32-bit build (rows 6-7 of every 16-row block), so the plain-C
-          paths are selected and the decoder is built at -O1.
-  fm      packages/apps/FMRadio/0001-0003: buffer-size fallback when A15's
-          audio policy rejects the 44.1 kHz PCM16 record config, the bcm V4L2
-          JNI source selection, and the setParameters() notification the
-          tinyALSA HAL needs to switch speaker/headset.
-  usb     packages/modules/adb/0001: functionfs has no AIO on this kernel, so
-          adbd falls back to blocking endpoint I/O instead of staying offline.
-  memory  system/memory/lmkd/0001: no per-node stats section in the 3.10
-          /proc/zoneinfo, so free-memory bookkeeping must parse what exists.
+  bpf        no-eBPF survival series (26 patches): system/bpf loader,
+             system/core cgroupv2 and atomic symbols, system/netd,
+             system/security keystore, packages/modules/{Connectivity,
+             NetworkStack,DnsResolver}. The kernel keeps CONFIG_BPF_SYSCALL but
+             routes the syscall back to sys_ni_syscall, so bpf() is unreachable
+             and every BpfMap user must tolerate ENOSYS instead of aborting.
+  wifi       hardware/lineage/interfaces/0001 (restore the HIDL WiFi HAL that
+             A15 removed), hardware/interfaces/0001 (the interface definitions),
+             hardware/broadcom/wlan/0001 (wifi_hal fixes for a HAL that is
+             called before wlan0 exists) and packages/modules/Wifi/0001
+             (software PNO, so a lost network reconnects itself).
+  build      javaparser 3.25.10 plus the protologtool adaptation, the
+             handheld_system trimming, the target_files zip and
+             uncompressed-APEX fixes, the soong_ui trace fix and the link-type
+             downgrade.
+  display    frameworks/native 0001-0014 (gpuservice, HWC backpressure, the
+             GraphicBuffer layout the 2015 blob needs, RenderEngine lifetime
+             fixes, forced GPU composition, bounded texture release, and YUV
+             layer conversion) plus external/skia 0001 (bind AHardwareBuffer
+             layers as GL_TEXTURE_2D).
+  av         Codec2 YV12 plane geometry for the padded Tegra gralloc buffers.
+  codec      libavc: plain-C decoder paths (NEON corrupts output on arm32) and
+             the -O1 pin used while isolating that codegen bug.
+  fm         FMRadio: AudioRecord buffer size, the Broadcom V4L2 JNI branch and
+             the speaker/headset switch.
+  bluetooth  no abort when SCHED_FIFO is refused; A2DP wakelock.
+  runtime    ART RWX JIT fallback; libcrypto keeps CBS_init exported.
+  usb        adbd blocking USB I/O fallback for a functionfs without AIO.
+  memory     lmkd zoneinfo parser for kernels without per-node stats.
 
-  display frameworks/native/0001-0012 and external/skia/0001. The first two
-          are the galaxys7 responsiveness tuning (no gpuservice, no HWC
-          backpressure); the rest carry the bring-up series: GraphicBuffer
-          shrunk back to the layout the 2015 gralloc blob allocates, the
-          RenderEngine lifetime fixes (skip instead of dying, never free an
-          AutoBackendTexture that a cache still points at), the Skia patch that
-          binds AHardwareBuffer layers as GL_TEXTURE_2D (Ganesh cannot sample
-          GL_TEXTURE_EXTERNAL_OES, which used to leave every layer black), and
-          SurfaceFlinger honouring persist.sf.force_gpu_composition again
-          (the Tegra composer blob UAFs in NvGrDecompressBuffer and takes
-          zygote with it).
+Maintenance
+-----------
 
-  bluetooth packages/modules/Bluetooth/0001: the GD stack treats an unavailable
-          SCHED_FIFO as fatal, which this 3.10 kernel always is; degrade it to
-          an error so the stack starts.
-
-  runtime art/0009 (RWX JIT fallback for system_server on a kernel without
-          dual-mapping) and external/boringssl/0001 (keep CBS_init exported for
-          the 2014 vendor blobs).
-
-Framework compatibility notes
------------------------------
-
-- `lunch lineage_mocha-ap4a-userdebug` (three-part lunch, release=ap4a).
-- `TARGET_DISABLE_EPPE := true` in the device tree replaces the old
-  vendor/lineage EPPE patches; do not re-add them.
-- The device tree removes TimeKeep and the in-tree libfmjni (A15 provides its
-  own libfmjni); those are device-tree commits, not patches here.
-- adb is forced on by the device tree (`persist.sys.usb.config=adb,mtp`,
-  `ro.adb.secure=0`).
-- `ro.kernel.ebpf.supported=false` in system.prop keeps the framework on the
-  legacy network path; the bpf patches above cover the rest of the stack.
-
-Upstream sources
-----------------
-
-Most bpf patches are byte-identical copies from
-github.com/rINanDO/galaxys7-patches (LOS-22.2), applied here with `git am`.
-The device-specific ones (frameworks/base, Connectivity 0014,
-hardware/lineage/interfaces, external/javaparser) are generated with
-`git format-patch` from the commits in this working tree - to change one,
-change the source tree first, then regenerate the patch.
+* The three projects above change as commits, not patches: bump them in their
+  own repositories.
+* After dropping a patch, check `check.sh` for `COVERED` entries - a patch that
+  an earlier one already brings is dead weight and should go.
+* Comments in the tree are kept in Chinese locally for the maintainer; commits
+  and patches are written in English.

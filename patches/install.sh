@@ -58,13 +58,19 @@ for patch in "${PL_PATCHES[@]}"; do
         continue
     fi
 
+    apply_args=()
     if ! pl_applies "$patch"; then
-        printf 'ERROR: patch no longer applies: %s\n' "$relative_patch" >&2
-        install_failed=1
-        break
+        if (( PL_3WAY && PL_DRY_RUN == 0 )); then
+            apply_args=(--3way)
+        else
+            printf 'ERROR: patch no longer applies: %s\n' "$relative_patch" >&2
+            printf '       a repo sync probably moved the surrounding code; retry with --3way\n' >&2
+            install_failed=1
+            break
+        fi
     fi
 
-    if git -C "$(pl_repo_path "$patch")" apply "$patch"; then
+    if git -C "$(pl_repo_path "$patch")" apply "${apply_args[@]}" "$patch"; then
         printf 'APPLIED  %s\n' "$relative_patch"
         applied+=("$patch")
     else
