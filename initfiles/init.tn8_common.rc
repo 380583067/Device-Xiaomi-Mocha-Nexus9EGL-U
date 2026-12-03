@@ -163,3 +163,13 @@ on charger
     write /sys/devices/system/cpu/cpu1/online 0
     write /sys/devices/system/cpu/cpu2/online 0
     write /sys/devices/system/cpu/cpu3/online 0
+
+    # [2026-12-03 dead-sleep fix, ported from the Android 14 tree] With cpu1-3
+    # offlined and the wakelock held, CPU0 could still enter its "powered-down"
+    # idle state and the whole cluster went down with it. The charger session
+    # then looked dead: the power key produced nothing until a long press, and
+    # the charging screen never came back. Keep CPU0 at clock-gated (WFI) only,
+    # so an interrupt - power key, charger IRQ, USB - always lands on a core that
+    # is still running. state0 is the WFI state and stays enabled.
+    write /sys/devices/system/cpu/cpu0/cpuidle/state1/disable 1
+    write /sys/devices/system/cpu/cpu0/cpuidle/state2/disable 1

@@ -265,3 +265,9 @@ type dx_data_file, file_type, data_file_type;
 
 # /sys/module/xhci_hcd/parameters/...
 type sysfs_usb_blacklist, fs_type, sysfs_type;
+
+# The per-app cache tmpfs that mocha_app_cache_tmpfs mounts. A dedicated type
+# keeps the mount out of app_data_file: labelling a tmpfs app_data_file makes the
+# kernel's filesystem-associate check run against the label itself, which nothing
+# can grant cleanly, and it also split the app-side rule from the mount-side one.
+type mocha_app_cache_tmpfs_t, fs_type, mlstrustedobject;

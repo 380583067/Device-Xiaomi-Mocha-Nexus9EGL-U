@@ -46,3 +46,57 @@ allow init settings_service:service_manager find;
 
 # init creates and relabels the nvmap debugfs node the graphics stack uses.
 allow init debugfs_nvmap:dir { create relabelfrom relabelto };
+
+# --- 2026-12-03 second pass: long tail left after the first batch ------------
+
+# The overlay mounts carry their own type now; both sides of the story need
+# rules: the mounting domain relabels/associates it, and apps read/write it.
+allow mocha_cache_tmpfs mocha_app_cache_tmpfs_t:filesystem { mount relabelfrom relabelto associate };
+allow mocha_cache_tmpfs mocha_app_cache_tmpfs_t:dir { create rw_dir_perms setattr };
+allow mocha_cache_tmpfs mocha_app_cache_tmpfs_t:file { create rw_file_perms setattr };
+allow appdomain mocha_app_cache_tmpfs_t:dir { create rw_dir_perms setattr };
+# execute/execmod are a deliberate relaxation: the closed NVIDIA GL driver
+# mmaps the shader blob it wrote into this cache and jumps into it, which is the
+# whole reason the cache lives on this dedicated type. Nothing else on the board
+# is labelled mocha_app_cache_tmpfs_t.
+allow appdomain mocha_app_cache_tmpfs_t:file { create rw_file_perms setattr rename lock append unlink execute execmod };
+allow installd mocha_app_cache_tmpfs_t:dir { create rw_dir_perms setattr };
+allow installd mocha_app_cache_tmpfs_t:file { create rw_file_perms setattr rename };
+allow mocha_cache_tmpfs tmpfs:filesystem relabelfrom;
+allow appdomain mocha_app_cache_tmpfs_t:lnk_file r_file_perms;
+allow appdomain mocha_app_cache_tmpfs_t:fifo_file rw_file_perms;
+allow appdomain mocha_app_cache_tmpfs_t:sock_file rw_file_perms;
+
+# ussrd talks to the vendor binder domain of this board's NVIDIA services.
+allow ussrd vndbinder_device:chr_file rw_file_perms;
+
+# The graphics allocator maps a system file and system_server reads the shell
+# binary while preparing a process spawn.
+allow hal_graphics_allocator_default system_file:file r_file_perms;
+allow system_server shell_exec:file r_file_perms;
+
+# init opens its own netlink socket for uevent handling.
+allow init self:netlink_socket { create bind getattr setopt };
+
+# --- 2026-12-03 third pass: device-side tails -------------------------------
+
+# cameraserver reads the camera remap-id vendor property.
+allow cameraserver vendor_camera_remapid_prop:file r_file_perms;
+
+# vendor_init stats the sensor pipes under /data.
+allow vendor_init system_data_root_file:fifo_file getattr;
+
+# The NVIDIA decoder reads host1x capabilities and the Tegra chip id.
+allow mediaserver sysfs_host1x:file r_file_perms;
+allow mediaserver sysfs_tegra_info:file r_file_perms;
+
+# init reads the eMMC extended CSD to pick the right tuning.
+allow init debugfs_mmc:file r_file_perms;
+
+# system apps write into their own cache, which the overlay labels app_data_file.
+allow system_app app_data_file:file rw_file_perms;
+
+# init and vendor_init poke the debugfs nodes they created (min/stashes/ext_csd).
+allow init debugfs:file { setattr relabelfrom relabelto };
+allow init debugfs_mmc:file setattr;
+allow vendor_init debugfs:file setattr;

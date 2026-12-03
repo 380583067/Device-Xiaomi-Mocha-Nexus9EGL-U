@@ -66,8 +66,6 @@ allow mocha_cache_tmpfs self:capability { dac_override sys_admin };
 # Seen as 4 denials per boot on 2026-11-28.
 allow installd tmpfs:dir { search getattr setattr };
 
-# [mocha 2026-12-03] The overlay mounts are now labelled app_data_file so apps
-# may actually write their cache; the mount itself therefore has to relabel from
-# tmpfs and associate with the new label.
-allow mocha_cache_tmpfs tmpfs:filesystem relabelfrom;
-allow mocha_cache_tmpfs app_data_file:filesystem { relabelfrom relabelto associate };
+# [mocha 2026-12-03] The overlay mounts carry their own type
+# (mocha_app_cache_tmpfs_t); the rules for mounting it and for app access live in
+# common/mocha_misc.te.
