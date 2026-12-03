@@ -1,0 +1,59 @@
+From 85ab2e12990c1d204df89b471823de8b6737db5e Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Thu, 3 Dec 2026 19:02:00 +0800
+Subject: [PATCH] codec2: forget a dead BufferPool connection so decoding can
+ recover
+
+A receiver's buffer pool can disappear while the codec is still sending to it -
+an app is killed mid-playback, its SurfaceView goes away and the BufferQueue is
+abandoned. registerSender() then fails:
+
+  W Codec2-types: registerSender -- returned error: 4.
+  E Codec2-types: Failed to send buffer with BufferPool. Error: 4.
+
+and because DefaultBufferPoolSender only refreshes a cached connection after
+mRefreshInterval, every later frame keeps reusing the dead connection id: the
+decoder never delivers another frame, the SurfaceView keeps its last (or an
+empty) buffer and video stays black until media.swcodec is restarted. Other
+failure paths in this function already erase the connection; these two did not.
+
+Drop the cached connection on registerSender failure (and on the zero
+receiver-connection-id case) so the next frame registers a fresh one. The current
+frame is dropped, exactly as it is today - the difference is that the next one
+has a chance to succeed.
+
+Change-Id: Icf3a4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c
+---
+ media/codec2/hal/aidl/BufferTypes.cpp | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/media/codec2/hal/aidl/BufferTypes.cpp b/media/codec2/hal/aidl/BufferTypes.cpp
+index a0e6aa5..f654ea4 100644
+--- a/media/codec2/hal/aidl/BufferTypes.cpp
++++ b/media/codec2/hal/aidl/BufferTypes.cpp
+@@ -296,10 +296,22 @@ BufferPoolTypes::BufferPoolStatus DefaultBufferPoolSender::send(
+             LOG(WARNING) << "registerSender -- returned error: "
+                          << static_cast<int32_t>(rs)
+                          << ".";
++            // [mocha 2026-12-03] A receiver's pool can be torn down while the
++            // codec is still sending: an app is killed mid-playback, its surface
++            // goes away and the BufferQueue is abandoned. registerSender then
++            // fails, and because a cached connection is only refreshed after
++            // mRefreshInterval every following frame keeps reusing the dead
++            // connection id - the decoder never delivers another frame and video
++            // stays black until media.swcodec is restarted (observed as a black
++            // SurfaceView with "Failed to send buffer with BufferPool. Error: 4"
++            // in the log). Forget the connection so the next frame registers a
++            // fresh one; this frame is dropped either way.
++            mConnections.erase(connectionId);
+             return rs;
+         } else if (receiverConnectionId == 0) {
+             LOG(WARNING) << "registerSender -- "
+                             "invalid receiver connection id (0).";
++            mConnections.erase(connectionId);
+             return bufferpool2::ResultStatus::CRITICAL_ERROR;
+         } else {
+             if (foundConnection == mConnections.end()) {
+-- 
+2.53.0
+
