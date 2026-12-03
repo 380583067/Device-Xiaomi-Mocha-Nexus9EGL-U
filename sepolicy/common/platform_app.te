@@ -63,3 +63,9 @@ allow platform_app sysfs_tegra_info:file r_file_perms;
 # live voltage/current from the bq2419x fuel gauge nodes (voltage_now,
 # current_now) so the lock screen can show volts and watts.
 r_dir_file(platform_app, sysfs_batteryinfo)
+
+# [mocha 2026-12-03] The performance-profile quick settings tile writes
+# persist.vendor.mocha.perf.profile, which initfiles/power.mocha.rc turns into a
+# cpufreq/governor policy. SystemUI is a platform app on this tree (there is no
+# separate systemui domain), so that is where the rule belongs.
+allow platform_app vendor_default_prop:property_service set;

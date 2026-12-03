@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">性能模式磁贴</string>
+    <string name="quick_settings_perfprofile_label">性能模式</string>
+    <string name="perfprofile_power_save">节能</string>
+    <string name="perfprofile_balanced">标准</string>
+    <string name="perfprofile_extreme">高性能</string>
+</resources>

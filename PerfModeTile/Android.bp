@@ -1,0 +1,16 @@
+// mocha: tiny preinstalled app that owns a Quick Settings tile for the CPU
+// performance profile. It exists as a separate app because the QS pipeline on
+// this tree only accepts custom(component) specs, and because the profile itself
+// is device policy (initfiles/power.mocha.rc) that should not live in SystemUI.
+android_app {
+    name: "PerfModeTile",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    optimize: {
+        enabled: false,
+    },
+    aaptflags: ["--auto-add-overlay"],
+}

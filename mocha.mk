@@ -51,6 +51,7 @@ PRODUCT_COMPRESSED_APEX := false
 # from /apex/com.android.tethering/lib once linkerconfig runs with the APEXes
 # actually activated (uncompressed since the capex/dm-verity fix above).
 PRODUCT_PACKAGES += \
+    PerfModeTile \
     libstdc++_vendor \
     mocha-libstdc++-link32
 

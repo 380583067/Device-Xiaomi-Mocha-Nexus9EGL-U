@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Perf mode tile</string>
+    <string name="quick_settings_perfprofile_label">Performance</string>
+    <string name="perfprofile_power_save">Power save</string>
+    <string name="perfprofile_balanced">Balanced</string>
+    <string name="perfprofile_extreme">High performance</string>
+</resources>
