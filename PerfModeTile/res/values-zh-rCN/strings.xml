@@ -5,4 +5,7 @@
     <string name="perfprofile_power_save">节能</string>
     <string name="perfprofile_balanced">标准</string>
     <string name="perfprofile_extreme">高性能</string>
+    <string name="quick_settings_a11ymenu_label">悬浮球</string>
+    <string name="state_on">已开启</string>
+    <string name="state_off">已关闭</string>
 </resources>

@@ -5,4 +5,7 @@
     <string name="perfprofile_power_save">Power save</string>
     <string name="perfprofile_balanced">Balanced</string>
     <string name="perfprofile_extreme">High performance</string>
+    <string name="quick_settings_a11ymenu_label">Accessibility ball</string>
+    <string name="state_on">On</string>
+    <string name="state_off">Off</string>
 </resources>
