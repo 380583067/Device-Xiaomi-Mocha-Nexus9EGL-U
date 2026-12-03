@@ -8,4 +8,14 @@
     <string name="quick_settings_a11ymenu_label">悬浮球</string>
     <string name="state_on">已开启</string>
     <string name="state_off">已关闭</string>
+    <string name="ball_back">返回</string>
+    <string name="ball_recents">多任务</string>
+    <string name="ball_menu">菜单</string>
+    <string name="ball_custom">自定义 %1$d：%2$s</string>
+    <string name="ball_settings">悬浮球设置</string>
+    <string name="ball_settings_title">悬浮球</string>
+    <string name="ball_slot">第 %1$d 个：%2$s</string>
+    <string name="ball_service_label">悬浮导航球</string>
+    <string name="ball_service_desc">可拖动的悬浮球，含返回 / 多任务 / 菜单 和三个自定义按键。</string>
+    <string name="ball_service_summary">返回 / 多任务 / 菜单 + 3 个自定义键</string>
 </resources>

@@ -20,7 +20,6 @@ import android.content.Context;
 import android.provider.Settings;
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
-import android.text.TextUtils;
 import android.util.Log;
 
 /**
@@ -39,9 +38,7 @@ import android.util.Log;
 public class A11yMenuTileService extends TileService {
 
     private static final String TAG = "A11yMenuTile";
-    private static final String MENU_TARGET =
-            "com.android.systemui.accessibility.accessibilitymenu/"
-                    + "com.android.systemui.accessibility.accessibilitymenu.AccessibilityMenuService";
+    /** Our own floating navigation ball (back / recents / menu + 3 custom keys). */
 
     @Override
     public void onStartListening() {
@@ -69,26 +66,28 @@ public class A11yMenuTileService extends TileService {
     }
 
     private boolean isEnabled() {
-        final String targets =
-                Settings.Secure.getString(getContentResolver(),
-                        Settings.Secure.ACCESSIBILITY_BUTTON_TARGETS);
-        return !TextUtils.isEmpty(targets) && targets.contains(MENU_TARGET);
+        // The service is a plain foreground service, so "running" is the state.
+        android.app.ActivityManager am = getSystemService(android.app.ActivityManager.class);
+        for (android.app.ActivityManager.RunningServiceInfo info :
+                am.getRunningServices(Integer.MAX_VALUE)) {
+            if (FloatingBallService.class.getName().equals(info.service.getClassName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void setEnabled(boolean enable) {
         try {
+            android.content.Intent intent =
+                    new android.content.Intent(this, FloatingBallService.class);
             if (enable) {
-                Settings.Secure.putInt(getContentResolver(),
-                        Settings.Secure.ACCESSIBILITY_BUTTON_MODE,
-                        Settings.Secure.ACCESSIBILITY_BUTTON_MODE_FLOATING_MENU);
-                Settings.Secure.putString(getContentResolver(),
-                        Settings.Secure.ACCESSIBILITY_BUTTON_TARGETS, MENU_TARGET);
+                startForegroundService(intent);
             } else {
-                Settings.Secure.putString(getContentResolver(),
-                        Settings.Secure.ACCESSIBILITY_BUTTON_TARGETS, "");
+                stopService(intent);
             }
         } catch (RuntimeException e) {
-            Log.w(TAG, "cannot change the accessibility menu state", e);
+            Log.w(TAG, "cannot toggle the floating ball", e);
         }
     }
 }
