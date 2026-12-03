@@ -44,6 +44,10 @@ import android.widget.TextView;
  * AOSP's accessibility menu already floats a button around, but it is a menu of
  * accessibility actions, not a navigation pad, and it cannot be bound to the
  * keys people actually reach for on a 8" tablet without a reachable nav bar.
+ * The window type is TYPE_APPLICATION_OVERLAY: this app is not an accessibility
+ * service, so TYPE_ACCESSIBILITY_OVERLAY would be refused. SYSTEM_ALERT_WINDOW is
+ * granted to it as a platform-signed system_ext app.
+ *
  * This service draws its own ball with the three missing navigation keys
  * (back / recents / menu) plus three slots the user can map to any key in
  * {@link BallSettingsActivity}.
@@ -134,7 +138,7 @@ public class FloatingBallService extends Service {
 
         mBallParams = new WindowManager.LayoutParams(
                 dp(52), dp(52),
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
@@ -178,7 +182,11 @@ public class FloatingBallService extends Service {
             }
         });
 
-        mWindowManager.addView(mBall, mBallParams);
+        try {
+            mWindowManager.addView(mBall, mBallParams);
+        } catch (RuntimeException e) {
+            Log.e(TAG, "cannot add the ball window", e);
+        }
     }
 
     private void addPanel() {
@@ -234,7 +242,7 @@ public class FloatingBallService extends Service {
         mPanelParams = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
@@ -242,7 +250,11 @@ public class FloatingBallService extends Service {
         mPanelParams.x = dp(72);
         mPanelParams.y = dp(360);
 
-        mWindowManager.addView(mPanel, mPanelParams);
+        try {
+            mWindowManager.addView(mPanel, mPanelParams);
+        } catch (RuntimeException e) {
+            Log.e(TAG, "cannot add the panel window", e);
+        }
     }
 
     private void addButton(String label, final Runnable action) {
