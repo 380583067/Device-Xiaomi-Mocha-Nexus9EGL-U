@@ -58,7 +58,12 @@ do_mounts()
         uid=$(stat -c %u "$dir" 2>/dev/null)
         gid=$(stat -c %g "$dir" 2>/dev/null)
         [ -n "$uid" ] || continue
-        mount -t tmpfs -o uid=$uid,gid=$gid,mode=0700,size=$CACHE_TMPFS_SIZE tmpfs "$dir"
+        # Label the overlay app_data_file rather than tmpfs: with the default label
+    # every app is denied write/add_name/create on its own cache directory, which
+    # shows up as ~30 AVC denials per boot and (once this board runs enforcing)
+    # would take the driver cache away again. The mount is per app, mode 0700 and
+    # owned by that app, so DAC still keeps the caches apart.
+    mount -t tmpfs -o uid=$uid,gid=$gid,mode=0700,size=$CACHE_TMPFS_SIZE,context=u:object_r:app_data_file:s0 tmpfs "$dir"
     done
     # Uninstall cleanup: a tmpfs mount whose cache dir no longer belongs to a
     # live app (dir deleted) is orphaned - drop it so the mount table does not

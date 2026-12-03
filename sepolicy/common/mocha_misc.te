@@ -1,0 +1,48 @@
+# mocha: close the remaining normal-boot AVC denials that come from the platform
+# and from this device's own features, so a future enforcing build is not a
+# shot in the dark. Everything here is a *system* subject; denials where an
+# untrusted app is told "no" on purpose (reading /proc/stat, /proc/net/arp,
+# /proc/sys/kernel/pid_max, /dev/pts, input device names, binding its own
+# netlink route socket) are deliberately left alone - those are AOSP policy
+# decisions and apps are expected to cope.
+
+# system_server reads the wakeup source list for battery stats.
+allow system_server debugfs_wakeup_sources:file r_file_perms;
+
+# init talks to servicemanager and to the display service while bringing the
+# framework up; the reverse transfer is the reply.
+allow init servicemanager:binder call;
+allow servicemanager init:binder transfer;
+allow init surfaceflinger:binder call;
+allow system_server init:binder transfer;
+allow ussrd vndservicemanager:binder { call transfer };
+
+# vendor init sets the bluetooth property and one device_config flag at boot.
+allow vendor_init bluetooth_prop:property_service set;
+allow vendor_init device_config_activity_manager_native_boot_prop:property_service set;
+
+# kcmdlinectrl/misctrl (reading the device-tree compatible string) and
+# updater_app (writing into the overlay) are plat-private domains, so their
+# rules have to live in plat policy where this vendor directory cannot reach;
+# the denials are benign and are left as-is.
+
+# adbd probes for loadable modules (it reports loaded modules to the host).
+allow adbd kernel:system module_request;
+
+# init relabels the nvmap debugfs node it creates for the graphics stack.
+allow init debugfs:dir relabelfrom;
+allow init debugfs:file r_file_perms;
+
+# The GL driver leaves ., .. and a shader cache symlink in the app cache; artd
+# reads the resulting symlink while dexdumping.
+allow artd app_data_file:lnk_file read;
+
+# rkpdapp writes into the per-app tmpfs overlay directories it manages.
+allow rkpdapp app_data_file:dir rw_dir_perms;
+
+# init asks servicemanager for the settings service early (it reads the a11y
+# and adb settings before the framework is up).
+allow init settings_service:service_manager find;
+
+# init creates and relabels the nvmap debugfs node the graphics stack uses.
+allow init debugfs_nvmap:dir { create relabelfrom relabelto };
