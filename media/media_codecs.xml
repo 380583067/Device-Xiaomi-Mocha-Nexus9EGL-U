@@ -108,12 +108,22 @@ Only the three quirks included above are recognized at this point:
              an error). The blob's hardware decode cannot initialise on this kernel at
              all, independent of ACodec/metadata negotiation (those patches fixed crashes,
              not decodability). H.264 here can only use OMX.google.h264.decoder. -->
-        <!-- [2026-12-03] Non-secure NVIDIA H.264 decoder, added back on request so
-             the hardware path can be tried again next to the software decoders.
-             An earlier conclusion said this 2014 blob cannot initialise on this
-             kernel (no /dev/nvhost-msdec|vde, no decoder engine driver), so if it
-             turns out to break playback it gets removed again and H.264 stays on
-             c2.android.avc.decoder. -->
+        <!-- [2026-12-03] Non-secure NVIDIA H.264 decoder, re-added on request.
+             Measured again on the device, it cannot be used:
+
+               1. the kernel has no decoder engine at all - /dev has no
+                  nvhost-msdec or nvhost-vde and drivers/video/tegra/host only
+                  carries msenc/vi/vic03/isp, so the blob cannot decode even if
+                  it initialises;
+               2. the entry never even gets registered: `dumpsys media.player`
+                  lists only OMX.google.* components, because the OMX plugin
+                  (vendor/lib/libstagefrighthw.so, 32-bit) is not loaded by this
+                  codec2 stack.
+
+             Playback therefore keeps using c2.android.avc.decoder and is
+             unaffected by this entry. It is kept so the intent is recorded; if
+             anyone wants to try again, both blockers above have to be solved
+             first (kernel driver + OMX plugin registration). -->
         <MediaCodec name="OMX.Nvidia.h264.decode" type="video/avc" rank="0x100" >
             <Limit name="size" min="32x32" max="1920x1088" />
             <Limit name="alignment" value="2x2" />
