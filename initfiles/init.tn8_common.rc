@@ -7,6 +7,12 @@
 # is strictly prohibited.
 
 on post-fs-data
+    # PackageManager keeps a parse cache keyed by APK path, and its staleness
+    # check compares the APK's mtime against the cache file's. Our system APKs
+    # carry the reproducible-build timestamp (2009), so the cache always wins and
+    # a changed manifest would stay invisible after an update. Wipe it when the
+    # build fingerprint changes. Runs before zygote, so PMS re-parses from scratch.
+    exec - root root -- /system/bin/sh /vendor/bin/mocha_pkgcache_reset.sh
     # create /oem symbol link
     symlink /system/vendor/oem /oem
     chmod 0755 /oem

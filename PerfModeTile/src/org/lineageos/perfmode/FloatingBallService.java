@@ -312,16 +312,64 @@ public class FloatingBallService extends Service {
 
     // --------------------------------------------------------------- actions
 
+    /**
+     * Sends one key. Volume, media and power go through the framework APIs that
+     * exist for them - injecting those as raw key events is either refused
+     * (power) or needs a source the input stack will accept. Everything else
+     * (back, recents, menu, ...) is injected with SOURCE_KEYBOARD, which is what
+     * InputManagerService expects from a holder of INJECT_EVENTS.
+     */
     private void injectKey(int keyCode) {
         try {
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_VOLUME_UP:
+                case KeyEvent.KEYCODE_VOLUME_DOWN: {
+                    android.media.AudioManager am = getSystemService(android.media.AudioManager.class);
+                    am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
+                            keyCode == KeyEvent.KEYCODE_VOLUME_UP
+                                    ? android.media.AudioManager.ADJUST_RAISE
+                                    : android.media.AudioManager.ADJUST_LOWER,
+                            android.media.AudioManager.FLAG_SHOW_UI);
+                    return;
+                }
+                case KeyEvent.KEYCODE_POWER: {
+                    android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+                    if (pm.isInteractive()) {
+                        pm.goToSleep(SystemClock.uptimeMillis());
+                    } else {
+                        pm.wakeUp(SystemClock.uptimeMillis());
+                    }
+                    return;
+                }
+                case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+                case KeyEvent.KEYCODE_MEDIA_NEXT:
+                case KeyEvent.KEYCODE_MEDIA_PREVIOUS: {
+                    android.media.AudioManager am = getSystemService(android.media.AudioManager.class);
+                    am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, keyCode));
+                    am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, keyCode));
+                    return;
+                }
+                default:
+                    break;
+            }
+
             InputManager im = InputManager.getInstance();
+            if (im == null) {
+                Log.w(TAG, "no InputManager");
+                return;
+            }
             long now = SystemClock.uptimeMillis();
-            im.injectInputEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0),
-                    InputManager.INJECT_INPUT_EVENT_MODE_ASYNC);
-            im.injectInputEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0),
-                    InputManager.INJECT_INPUT_EVENT_MODE_ASYNC);
+            KeyEvent down = new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0);
+            down.setSource(android.view.InputDevice.SOURCE_KEYBOARD);
+            KeyEvent up = new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0);
+            up.setSource(android.view.InputDevice.SOURCE_KEYBOARD);
+            boolean ok = im.injectInputEvent(down, InputManager.INJECT_INPUT_EVENT_MODE_ASYNC);
+            ok &= im.injectInputEvent(up, InputManager.INJECT_INPUT_EVENT_MODE_ASYNC);
+            if (!ok) {
+                Log.w(TAG, "inject " + KeyEvent.keyCodeToString(keyCode) + " failed");
+            }
         } catch (RuntimeException e) {
-            Log.w(TAG, "cannot inject keycode " + keyCode, e);
+            Log.w(TAG, "cannot send keycode " + keyCode, e);
         }
     }
 

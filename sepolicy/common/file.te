@@ -271,3 +271,7 @@ type sysfs_usb_blacklist, fs_type, sysfs_type;
 # kernel's filesystem-associate check run against the label itself, which nothing
 # can grant cleanly, and it also split the app-side rule from the mount-side one.
 type mocha_app_cache_tmpfs_t, fs_type, mlstrustedobject;
+
+# /data/misc/mocha holds the last-seen build fingerprint used by
+# initfiles/mocha_pkgcache_reset.sh.
+type mocha_data_file, file_type, data_file_type, core_data_file_type;

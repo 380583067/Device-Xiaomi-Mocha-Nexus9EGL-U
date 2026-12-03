@@ -637,6 +637,7 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/initfiles/power.mocha.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/power.mocha.rc \
     $(LOCAL_PATH)/initfiles/mocha_thermal.sh:$(TARGET_COPY_OUT_VENDOR)/bin/mocha_thermal.sh \
+    $(LOCAL_PATH)/initfiles/mocha_pkgcache_reset.sh:$(TARGET_COPY_OUT_VENDOR)/bin/mocha_pkgcache_reset.sh \
     $(LOCAL_PATH)/initfiles/mocha_netconfig.sh:$(TARGET_COPY_OUT_VENDOR)/bin/mocha_netconfig.sh
 
 # [2026-11-28 WiFi auto-connect fix] the mocha_netconfig boot_completed service
