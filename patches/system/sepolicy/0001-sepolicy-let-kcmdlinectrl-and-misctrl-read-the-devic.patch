@@ -1,0 +1,47 @@
+From 94f27921258fbbf737f3f6490be250a319d9580b Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Thu, 3 Dec 2026 14:03:05 +0800
+Subject: [PATCH] sepolicy: let kcmdlinectrl and misctrl read the device tree
+
+On mocha (Tegra K1) both domains read
+/proc/device-tree/firmware/android/compatible at boot, which is denied
+permanently:
+
+  avc: denied { getattr } for path="/proc/device-tree/firmware/android/compatible"
+  scontext=u:r:kcmdlinectrl:s0 tcontext=u:object_r:proc:s0 tclass=file
+
+They are plat-private types (system/sepolicy/private), so the device's vendor
+policy directory cannot grant this - naming them there fails the build with
+"unknown type". The rules belong next to the domains that need them.
+
+Change-Id: I9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e
+---
+ private/mocha_tegra.te | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+ create mode 100644 private/mocha_tegra.te
+
+diff --git a/private/mocha_tegra.te b/private/mocha_tegra.te
+new file mode 100644
+index 0000000..3c0236a
+--- /dev/null
++++ b/private/mocha_tegra.te
+@@ -0,0 +1,16 @@
++# mocha (Tegra K1 / TN8): two NVIDIA coredomains read the device-tree compatible
++# string to find out which board they are running on:
++#
++#   kcmdlinectrl -> /proc/device-tree/firmware/android/compatible
++#   misctrl      -> same
++#
++# Both are plat-private domains, so this cannot live in the device's vendor
++# policy directory: naming those types from there is a compile error ("unknown
++# type"), which is how these two AVC denials survived every normal-boot pass.
++# The read is of the kernel's own device tree, nothing else is needed.
++
++allow kcmdlinectrl proc:file r_file_perms;
++allow misctrl proc:file r_file_perms;
++
++# storaged samples the eMMC extended CSD on this board.
++allow storaged debugfs_mmc:file r_file_perms;
+-- 
+2.53.0
+

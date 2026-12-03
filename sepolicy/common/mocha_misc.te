@@ -100,3 +100,30 @@ allow system_app app_data_file:file rw_file_perms;
 allow init debugfs:file { setattr relabelfrom relabelto };
 allow init debugfs_mmc:file setattr;
 allow vendor_init debugfs:file setattr;
+
+# --- 2026-12-03 fourth pass: last device-side tails --------------------------
+
+# vendor_init relabels the sensor pipes it creates under /data.
+allow vendor_init system_data_root_file:{ fifo_file dir } relabelfrom;
+
+# ussrd publishes the board's vendor sensor service.
+allow ussrd default_android_vndservice:service_manager add;
+
+# system_server runs /system/bin/sh for a couple of platform shell steps.
+allow system_server shell_exec:file { execute execute_no_trans r_file_perms };
+
+# (storaged sampling debugfs_mmc is a plat-private domain - the rule lives in
+# the system/sepolicy patch, patches/system/sepolicy/0001.)
+
+# The NVIDIA decoder executes its own vendor blob and walks the host1x tree.
+allow mediaserver vendor_file:file execute;
+allow mediaserver sysfs_host1x:dir search;
+allow mediaserver sysfs_tegra_info:dir search;
+
+# init finds surfaceflinger and executes the same-process HAL stub it loads.
+allow init surfaceflinger_service:service_manager find;
+allow init same_process_hal_file:file execute;
+allow init debugfs_nvmap:file relabelto;
+
+# The composer finds the graphics allocator service.
+allow hal_graphics_composer_default hal_graphics_allocator_service:service_manager find;

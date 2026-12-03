@@ -100,3 +100,4 @@ usb      packages/modules/adb
 # is no "per-node stats" section, so the parser skipped everything and never
 # killed processes under memory pressure.
 memory   system/memory
+sepolicy system/sepolicy
