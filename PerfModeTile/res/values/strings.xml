@@ -18,4 +18,5 @@
     <string name="ball_service_label">Floating navigation ball</string>
     <string name="ball_service_desc">A draggable ball with back, recents, menu and three keys you choose.</string>
     <string name="ball_service_summary">Back / recents / menu + 3 custom keys</string>
+    <string name="perfprofile_performance">Performance</string>
 </resources>

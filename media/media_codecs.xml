@@ -108,6 +108,20 @@ Only the three quirks included above are recognized at this point:
              an error). The blob's hardware decode cannot initialise on this kernel at
              all, independent of ACodec/metadata negotiation (those patches fixed crashes,
              not decodability). H.264 here can only use OMX.google.h264.decoder. -->
+        <!-- [2026-12-03] Non-secure NVIDIA H.264 decoder, added back on request so
+             the hardware path can be tried again next to the software decoders.
+             An earlier conclusion said this 2014 blob cannot initialise on this
+             kernel (no /dev/nvhost-msdec|vde, no decoder engine driver), so if it
+             turns out to break playback it gets removed again and H.264 stays on
+             c2.android.avc.decoder. -->
+        <MediaCodec name="OMX.Nvidia.h264.decode" type="video/avc" rank="0x100" >
+            <Limit name="size" min="32x32" max="1920x1088" />
+            <Limit name="alignment" value="2x2" />
+            <Limit name="block-size" value="16x16" />
+            <Limit name="blocks-per-second" min="1" max="244800" />
+            <Limit name="bitrate" range="1-20000000" />
+            <Feature name="adaptive-playback" />
+        </MediaCodec>
         <MediaCodec name="OMX.Nvidia.h264.decode.secure" type="video/avc" rank="0x300" >
             <Limit name="size" min="32x32" max="3840x2176" />
             <Limit name="alignment" value="2x2" />

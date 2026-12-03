@@ -55,62 +55,23 @@ on property:vendor.power.low_power=0
 on property:persist.vendor.mocha.perf.profile=* && property:vendor.power.low_power=0
   setprop sys.perf.profile ${persist.vendor.mocha.perf.profile}
 
-# power save
+# power save (节能) - conservative
 on property:sys.perf.profile=0
-  write /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor "interactive"
-  # Root-owned as the kernel makes them, and the HAL is not root -- the
-  # balanced profile says what this is for.
-  chown system system /sys/devices/system/cpu/cpufreq/interactive/boostpulse
-  chmod 0220 /sys/devices/system/cpu/cpufreq/interactive/boostpulse
-  chown system system /sys/devices/system/cpu/cpufreq/interactive/io_is_busy
-  chmod 0664 /sys/devices/system/cpu/cpufreq/interactive/io_is_busy
+  # [2026-12-03 four modes] Each mode now switches the governor itself so the mode
+  # is visible in any CPU tool: 节能 -> conservative, 标准 -> interactive,
+  # 性能 -> ondemand, 高性能 -> smartmax. Ceilings 1.22 / 1.84 / 2.22 / 2.22 GHz.
+  write /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor "conservative"
   write /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 1044000
   write /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 204000
-  # Off. The clock is raised by the pulse the power HAL sends instead --
-  # see the note in the balanced profile. Values kept so that turning this
-  # back on is one character.
+  write /sys/devices/system/cpu/cpufreq/conservative/up_threshold 90
+  write /sys/devices/system/cpu/cpufreq/conservative/down_threshold 30
+  write /sys/devices/system/cpu/cpufreq/conservative/freq_step 10
+  write /sys/devices/system/cpu/cpufreq/conservative/sampling_rate 80000
   write /sys/module/input_cfboost/parameters/boost_enabled 0
-  write /sys/module/input_cfboost/parameters/boost_freq 696000
-  write /sys/module/input_cfboost/parameters/boost_time 75
+  write /sys/module/input_cfboost/parameters/boost_freq 1044000
+  write /sys/module/input_cfboost/parameters/boost_time 100
   write /sys/module/input_cfboost/parameters/boost_emc 0
   write /sys/module/input_cfboost/parameters/boost_gpu 252000
-  # No core management, in any profile. Cores used to be parked here --
-  # two for power save, three for the bias -- until the board's own
-  # ammeter was asked: four idle cores in WFI against two offlined
-  # measured one milliampere apart on a 430 mA idle, which is noise.
-  # An offline core saves nothing that this silicon's WFI does not
-  # already save -- the cluster-depth states that made parking worth it
-  # elsewhere are not compiled on this config -- and a parked core
-  # under load is jank with no counterweight.
-  write /sys/devices/system/cpu/cpufreq/interactive/timer_rate 20000
-  write /sys/devices/system/cpu/cpufreq/interactive/timer_slack 80000
-  write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 40000
-  write /sys/devices/system/cpu/cpufreq/interactive/above_hispeed_delay "0 696000:20000"
-  write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 99
-  write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 696000
-  write /sys/devices/system/cpu/cpufreq/interactive/target_loads "80 204000:85 564000:90"
-  write /sys/devices/system/cpu/cpufreq/interactive/boostpulse_duration 250000
-
-# bias power save
-on property:sys.perf.profile=3
-  write /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor "interactive"
-  # Root-owned as the kernel makes them, and the HAL is not root -- the
-  # balanced profile says what this is for.
-  chown system system /sys/devices/system/cpu/cpufreq/interactive/boostpulse
-  chmod 0220 /sys/devices/system/cpu/cpufreq/interactive/boostpulse
-  chown system system /sys/devices/system/cpu/cpufreq/interactive/io_is_busy
-  chmod 0664 /sys/devices/system/cpu/cpufreq/interactive/io_is_busy
-  write /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 1530000
-  write /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 204000
-  write /sys/module/input_cfboost/parameters/boost_enabled 0
-  write /sys/devices/system/cpu/cpufreq/interactive/timer_rate 20000
-  write /sys/devices/system/cpu/cpufreq/interactive/timer_slack 80000
-  write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 60000
-  write /sys/devices/system/cpu/cpufreq/interactive/above_hispeed_delay "0 828000:20000"
-  write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 99
-  write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 828000
-  write /sys/devices/system/cpu/cpufreq/interactive/target_loads "75 204000:80 564000:88"
-  write /sys/devices/system/cpu/cpufreq/interactive/boostpulse_duration 400000
 
 # balanced
 on property:sys.perf.profile=1
@@ -192,39 +153,25 @@ on property:sys.perf.profile=1
   write /sys/devices/system/cpu/cpufreq/interactive/target_loads "65 204000:75 564000:85"
   write /sys/devices/system/cpu/cpufreq/interactive/boostpulse_duration 500000
 
-# high performance
+# performance (性能) - ondemand
 on property:sys.perf.profile=2
-  # [2026-12-03] This profile now switches the governor itself to "performance",
-  # not just the ceiling: every other profile keeps "interactive", so the mode was
-  # invisible in tools like DevCheck even though the ceiling really did change.
-  # "performance" pins the highest available frequency, which is what the user
-  # asking for high performance wants to see and measure.
-  write /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor "performance"
-  # Root-owned as the kernel makes them, and the HAL is not root -- the
-  # balanced profile says what this is for.
-  chown system system /sys/devices/system/cpu/cpufreq/interactive/boostpulse
-  chmod 0220 /sys/devices/system/cpu/cpufreq/interactive/boostpulse
-  chown system system /sys/devices/system/cpu/cpufreq/interactive/io_is_busy
-  chmod 0664 /sys/devices/system/cpu/cpufreq/interactive/io_is_busy
+  write /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor "ondemand"
   write /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 2218000
-  # The floor stays at the bottom even here. A flat profile pinned to
-  # 1836 was measured: ninety-nine milliamperes of idle, all day, for a
-  # jank change the burst scene could not tell from noise -- the instant
-  # climb below hispeed already covers the ramp.
   write /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 204000
-  # Off, as in every profile now -- see the balanced one for why.
-  write /sys/module/input_cfboost/parameters/boost_enabled 0
+  write /sys/devices/system/cpu/cpufreq/ondemand/up_threshold 90
+  write /sys/devices/system/cpu/cpufreq/ondemand/sampling_rate 40000
+  write /sys/devices/system/cpu/cpufreq/ondemand/sampling_down_factor 1
+  write /sys/module/input_cfboost/parameters/boost_enabled 1
   write /sys/module/input_cfboost/parameters/boost_freq 1044000
   write /sys/module/input_cfboost/parameters/boost_time 100
-  write /sys/module/input_cfboost/parameters/boost_emc 0
   write /sys/module/input_cfboost/parameters/boost_gpu 252000
-  write /sys/devices/system/cpu/cpufreq/interactive/timer_rate 20000
-  write /sys/devices/system/cpu/cpufreq/interactive/timer_slack 20000
-  write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 80000
-  write /sys/devices/system/cpu/cpufreq/interactive/above_hispeed_delay "0 1428000:20000"
-  write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 99
-  write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 1428000
-  write /sys/devices/system/cpu/cpufreq/interactive/target_loads "60 204000:70 564000:80"
-  write /sys/devices/system/cpu/cpufreq/interactive/boostpulse_duration 1000000
-  write /sys/devices/system/cpu/cpufreq/interactive/io_busy_threshold 100
-  write /sys/devices/system/cpu/cpufreq/interactive/io_is_busy 1
+
+# high performance (高性能) - smartmax
+on property:sys.perf.profile=3
+  write /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor "smartmax"
+  write /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 2218500
+  write /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 204000
+  write /sys/module/input_cfboost/parameters/boost_enabled 1
+  write /sys/module/input_cfboost/parameters/boost_freq 1044000
+  write /sys/module/input_cfboost/parameters/boost_time 100
+  write /sys/module/input_cfboost/parameters/boost_gpu 252000

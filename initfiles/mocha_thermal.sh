@@ -30,10 +30,10 @@ log_msg() {
 
 profile_ceiling() {
     case "$1" in
-        0) echo 1224000 ;;   # power save
-        3) echo 1530000 ;;   # bias power save
-        2) echo 2218500 ;;   # performance
-        *) echo 1836000 ;;   # balanced (default)
+        0) echo 1224000 ;;   # 节能  (conservative)
+        2) echo 2218500 ;;   # 性能  (ondemand)
+        3) echo 2218500 ;;   # 高性能 (smartmax)
+        *) echo 1836000 ;;   # 标准  (interactive, default)
     esac
 }
 

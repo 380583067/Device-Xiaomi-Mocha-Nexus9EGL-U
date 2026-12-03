@@ -18,4 +18,5 @@
     <string name="ball_service_label">悬浮导航球</string>
     <string name="ball_service_desc">可拖动的悬浮球，含返回 / 多任务 / 菜单 和三个自定义按键。</string>
     <string name="ball_service_summary">返回 / 多任务 / 菜单 + 3 个自定义键</string>
+    <string name="perfprofile_performance">性能</string>
 </resources>

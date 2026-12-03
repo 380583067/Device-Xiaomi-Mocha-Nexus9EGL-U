@@ -40,14 +40,16 @@ public class PerfTileService extends TileService {
     private static final String TAG = "PerfTileService";
     private static final String PROPERTY = "persist.vendor.mocha.perf.profile";
 
-    private static final int[] PROFILES = {0, 1, 2};
+    /** 0 节能 / 1 标准 / 2 性能 / 3 高性能 (see initfiles/power.mocha.rc). */
+    private static final int[] PROFILES = {0, 1, 2, 3};
     private static final int PROFILE_BALANCED = 1;
-    private static final int PROFILE_HIGH_PERFORMANCE = 2;
+    private static final int PROFILE_PERFORMANCE = 2;
 
     private static final int[] LABELS = {
-            R.string.perfprofile_power_save,
-            R.string.perfprofile_balanced,
-            R.string.perfprofile_extreme,
+            R.string.perfprofile_power_save,   // 节能
+            R.string.perfprofile_balanced,     // 标准
+            R.string.perfprofile_performance,  // 性能
+            R.string.perfprofile_extreme,      // 高性能
     };
 
     @Override
@@ -81,7 +83,7 @@ public class PerfTileService extends TileService {
         tile.setSubtitle(getString(LABELS[indexOf(profile)]));
         tile.setContentDescription(getString(R.string.quick_settings_perfprofile_label)
                 + ", " + getString(LABELS[indexOf(profile)]));
-        tile.setState(profile >= PROFILE_HIGH_PERFORMANCE
+        tile.setState(profile >= PROFILE_PERFORMANCE
                 ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         tile.updateTile();
     }
@@ -92,7 +94,7 @@ public class PerfTileService extends TileService {
                 return i;
             }
         }
-        return 1;
+        return PROFILE_BALANCED;
     }
 
     private int getProfile() {
