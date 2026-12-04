@@ -37,6 +37,14 @@
 # on whatever the kernel's governor defaults happen to be.
 on boot
   setprop vendor.power.low_power 0
+  # [2026-12-04] Every boot starts in balanced (1). The profile is persisted so
+  # the tile's choice survives a reboot, which also means a device left in power
+  # save came back crippled: 1.044 GHz measured 4483 ms on a Settings cold start
+  # against 2589 ms in balanced, so "forgot it was on 节能" reads as "the tablet
+  # is broken". Writing the default here resets the persisted value before the
+  # rules below read it, and picking another mode still works for the rest of the
+  # session - it just does not outlive a reboot.
+  setprop persist.vendor.mocha.perf.profile 1
 
 # The profile in force, sys.perf.profile, has one writer: these rules. The
 # user's choice is persist.vendor.mocha.perf.profile, which the mochamanager
