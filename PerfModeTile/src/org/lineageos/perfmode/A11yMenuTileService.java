@@ -17,6 +17,8 @@
 package org.lineageos.perfmode;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
@@ -49,8 +51,23 @@ public class A11yMenuTileService extends TileService {
     @Override
     public void onClick() {
         super.onClick();
-        setEnabled(!isEnabled());
-        updateTile();
+        final boolean enable = !isEnabled();
+        setEnabled(enable);
+        // The service is started/stopped asynchronously, so the running flag is
+        // not flipped yet when we get here: show the state we asked for now and
+        // re-read it once the service has actually come up or gone away.
+        final Tile tile = getQsTile();
+        if (tile != null) {
+            tile.setSubtitle(getString(enable ? R.string.state_on : R.string.state_off));
+            tile.setState(enable ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
+            tile.updateTile();
+        }
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                updateTile();
+            }
+        }, 1200);
     }
 
     private void updateTile() {
@@ -66,15 +83,7 @@ public class A11yMenuTileService extends TileService {
     }
 
     private boolean isEnabled() {
-        // The service is a plain foreground service, so "running" is the state.
-        android.app.ActivityManager am = getSystemService(android.app.ActivityManager.class);
-        for (android.app.ActivityManager.RunningServiceInfo info :
-                am.getRunningServices(Integer.MAX_VALUE)) {
-            if (FloatingBallService.class.getName().equals(info.service.getClassName())) {
-                return true;
-            }
-        }
-        return false;
+        return FloatingBallService.isRunning();
     }
 
     private void setEnabled(boolean enable) {

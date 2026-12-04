@@ -62,6 +62,10 @@ public class FloatingBallService extends Service {
     private static final String TAG = "MochaBall";
     private static final String CHANNEL_ID = "mocha_ball";
     private static final int NOTIFICATION_ID = 0x4d42;
+    private static final int PANEL_WIDTH_DP = 190;
+    private static final int ROW_HEIGHT_DP = 44;
+    /** back, recents, menu, custom x3, settings. */
+    private static final int PANEL_ROWS = 7;
 
     /** Stored in Settings.Secure, one keycode per slot. */
     static final String[] CUSTOM_KEYS = {"mocha_ball_key1", "mocha_ball_key2", "mocha_ball_key3"};
@@ -78,9 +82,13 @@ public class FloatingBallService extends Service {
     private LinearLayout mPanel;
     private boolean mExpanded;
 
+    /** Read by the tile so it does not have to enumerate every running service. */
+    private static volatile boolean sRunning;
+
     @Override
     public void onCreate() {
         super.onCreate();
+        sRunning = true;
         startForeground(NOTIFICATION_ID, buildNotification());
         mWindowManager = getSystemService(WindowManager.class);
         addBall();
@@ -94,6 +102,7 @@ public class FloatingBallService extends Service {
 
     @Override
     public void onDestroy() {
+        sRunning = false;
         removeViews();
         super.onDestroy();
     }
@@ -117,6 +126,10 @@ public class FloatingBallService extends Service {
     }
 
     // ---------------------------------------------------------------- views
+
+    static boolean isRunning() {
+        return sRunning;
+    }
 
     private int dp(int value) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value,
@@ -239,9 +252,13 @@ public class FloatingBallService extends Service {
             }
         });
 
+        // Fixed size on purpose: a WRAP_CONTENT overlay window gets its surface
+        // allocated at full display size first (1536x2048 = 12.6 MB of graphics
+        // memory) before the first layout pass, which on a 2 GB board is enough
+        // to push the system into low memory. 7 rows of 44 dp plus the padding.
         mPanelParams = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
+                dp(PANEL_WIDTH_DP),
+                dp(ROW_HEIGHT_DP * PANEL_ROWS + 12),
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -263,7 +280,8 @@ public class FloatingBallService extends Service {
         button.setTextColor(Color.WHITE);
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         button.setGravity(Gravity.CENTER_VERTICAL);
-        button.setPadding(dp(14), dp(10), dp(14), dp(10));
+        button.setPadding(dp(14), 0, dp(14), 0);
+        button.setHeight(dp(ROW_HEIGHT_DP));
         button.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
