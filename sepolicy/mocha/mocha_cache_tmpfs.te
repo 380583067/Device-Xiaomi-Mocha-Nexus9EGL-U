@@ -26,8 +26,8 @@
 # matching file policy for the files created inside) or the overlay has to be
 # dropped in favour of a dedicated labelled directory (the same applies to
 # /mnt/tmp/glcache used by the __GL_SHADER_DISK_CACHE_PATH redirect).
-type mocha_cache_tmpfs, domain, mlstrustedsubject;
-type mocha_cache_tmpfs_exec, exec_type, vendor_file_type, file_type;
+type mocha_cache_tmpfs, domain, coredomain, mlstrustedsubject;
+type mocha_cache_tmpfs_exec, exec_type, system_file_type, file_type;
 
 init_daemon_domain(mocha_cache_tmpfs)
 

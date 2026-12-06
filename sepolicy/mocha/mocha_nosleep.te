@@ -16,7 +16,7 @@
 #
 # Gate: persist.sys.mocha_nosleep=0 restores stock power behaviour (the script
 # releases the wakelock and re-enables the gated idle states).
-type mocha_nosleep, domain;
+type mocha_nosleep, domain, coredomain;
 type mocha_nosleep_exec, exec_type, file_type, system_file_type;
 
 init_daemon_domain(mocha_nosleep)

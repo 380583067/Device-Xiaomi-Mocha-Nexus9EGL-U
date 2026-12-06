@@ -15,8 +15,8 @@
 #
 # ussr_setup.sh - power management service setup
 #
-type ussr_setup, domain;
-type ussr_setup_exec, exec_type, file_type;
+type ussr_setup, domain, coredomain;
+type ussr_setup_exec, exec_type, system_file_type, file_type;
 
 init_daemon_domain(ussr_setup)
 

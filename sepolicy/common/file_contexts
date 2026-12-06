@@ -203,7 +203,9 @@
 /(vendor|system/vendor)/bin/conn_init	u:object_r:conn_wifi_exec:s0
 /system/bin/ussr_setup.sh		u:object_r:ussr_setup_exec:s0
 # dual wifi
-/system/bin/wpa_supplicant_2		u:object_r:hal_wifi_supplicant_default_exec:s0
+# [mocha 2026-12-05] A16: no binary exists at this path anymore (AOSP installs
+# to /vendor/bin/hw); keeping the label makes the vendor domain appear to
+# originate from /system as well.
 
 # Gatekeeper
 /(vendor|system/vendor)/bin/hw/android\.hardware\.gatekeeper@1\.0-service\.software       u:object_r:hal_gatekeeper_default_exec:s0
@@ -485,7 +487,9 @@
 # spawned it without the domain transition and it ran in the init domain, where
 # its libbatterymonitor uevent reads were denied five times a second. Label it
 # directly so init transitions it into hal_health_default like every other HAL.
-/(system|system/system)/bin/hw/android\.hardware\.health@2\.1-service  u:object_r:hal_health_default_exec:s0
+# [mocha 2026-12-05] A16: no binary exists at this path anymore (AOSP installs
+# to /vendor/bin/hw); keeping the label makes the vendor domain appear to
+# originate from /system as well.
 # [SELinux fix 2026-11-26] Locally-built vendor HALs whose binary names carry a
 # newer HIDL version than the stock file_contexts rules match, so they stayed
 # labeled vendor_file, init spawned them without a domain transition and they

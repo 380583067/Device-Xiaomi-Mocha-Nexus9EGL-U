@@ -16,7 +16,7 @@
 # ussrd - power management service
 #
 type ussrd, domain, mlstrustedsubject;
-type ussrd_exec, exec_type, file_type;
+type ussrd_exec, exec_type, vendor_file_type, file_type;
 type ussrd_service, service_manager_type;
 
 init_daemon_domain(ussrd)
@@ -93,7 +93,7 @@ allow ussrd self:netlink_socket { create_socket_perms_no_ioctl listen accept };
 #
 # Its runtime directory: /data/misc/phs (the FIFO/pid files it shares with
 # phsd). Labelled in mocha/file_contexts.
-type mocha_phs_data_file, file_type, data_file_type;
+type mocha_phs_data_file, file_type, data_file_type, core_data_file_type;
 allow ussrd mocha_phs_data_file:dir rw_dir_perms;
 allow ussrd mocha_phs_data_file:file rw_file_perms;
 
