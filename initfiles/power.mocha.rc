@@ -40,7 +40,7 @@ on boot
   # [2026-12-04] Every boot starts in balanced (1). The profile is persisted so
   # the tile's choice survives a reboot, which also means a device left in power
   # save came back crippled: 1.044 GHz measured 4483 ms on a Settings cold start
-  # against 2589 ms in balanced, so "forgot it was on 节能" reads as "the tablet
+  # against 2589 ms in balanced, so "forgot it was in power-save" reads as "the tablet
   # is broken". Writing the default here resets the persisted value before the
   # rules below read it, and picking another mode still works for the rest of the
   # session - it just does not outlive a reboot.
@@ -63,11 +63,11 @@ on property:vendor.power.low_power=0
 on property:persist.vendor.mocha.perf.profile=* && property:vendor.power.low_power=0
   setprop sys.perf.profile ${persist.vendor.mocha.perf.profile}
 
-# power save (节能) - conservative
+# power save - conservative
 on property:sys.perf.profile=0
   # [2026-12-03 four modes] Each mode now switches the governor itself so the mode
-  # is visible in any CPU tool: 节能 -> conservative, 标准 -> interactive,
-  # 性能 -> ondemand, 高性能 -> smartmax. Ceilings 1.22 / 1.84 / 2.22 / 2.22 GHz.
+  # is visible in any CPU tool: power-save -> conservative, balanced -> interactive,
+  # performance -> ondemand, high-performance -> smartmax. Ceilings 1.22 / 1.84 / 2.22 / 2.22 GHz.
   write /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor "conservative"
   write /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 1044000
   write /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 204000
@@ -161,7 +161,7 @@ on property:sys.perf.profile=1
   write /sys/devices/system/cpu/cpufreq/interactive/target_loads "65 204000:75 564000:85"
   write /sys/devices/system/cpu/cpufreq/interactive/boostpulse_duration 500000
 
-# performance (性能) - ondemand
+# performance - ondemand
 on property:sys.perf.profile=2
   write /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor "ondemand"
   write /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 2218500
@@ -174,7 +174,7 @@ on property:sys.perf.profile=2
   write /sys/module/input_cfboost/parameters/boost_time 100
   write /sys/module/input_cfboost/parameters/boost_gpu 252000
 
-# high performance (高性能) - smartmax
+# high performance - smartmax
 on property:sys.perf.profile=3
   write /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor "smartmax"
   write /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 2218500

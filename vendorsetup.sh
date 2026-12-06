@@ -7,7 +7,7 @@
 #
 # Both disks are removable; if /run/media/root/feifei is not mounted the build
 # would quietly start filling the source disk, so warn loudly instead.
-MOCHA_OUT_DIR=/run/media/root/feifei/out-mocha-22.2
+MOCHA_OUT_DIR=/run/media/root/feifei/out-mocha-23.2
 
 if [ -d /run/media/root/feifei ]; then
     export OUT_DIR="$MOCHA_OUT_DIR"

@@ -672,12 +672,14 @@ PRODUCT_PACKAGES += \
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.adb.nonblocking_ffs=false
 
-# Vibrator: board HAL (HIDL 1.3, DRV2604 over /sys/class/timed_output/vibrator
-# and /sys/vibrator/pwmvalue). Replaces the generic 1.0 impl, which only knows
-# on/off and cannot play patterns or set strength.
-PRODUCT_PACKAGES += \
-    android.hardware.vibrator@1.3 \
-    android.hardware.vibrator@1.3-service.mocha
+# Vibrator: board-level DRV2604 HAL (/sys/class/timed_output/vibrator and
+# /sys/vibrator/pwmvalue). Android 16 removed the HIDL vibrator 1.0-1.3
+# interface package, so the HIDL service is not packaged for now; re-enable
+# it once ported to AIDL vibrator. The framework logs an error when the
+# vibrator HAL is missing but boot is unaffected.
+# PRODUCT_PACKAGES += \
+#     android.hardware.vibrator@1.3 \
+#     android.hardware.vibrator@1.3-service.mocha
 
 # Vendor seccomp policy files for media components:
 PRODUCT_COPY_FILES += \

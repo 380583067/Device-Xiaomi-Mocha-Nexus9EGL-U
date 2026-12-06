@@ -36,7 +36,7 @@ LOCAL_C_INCLUDES += \
 	frameworks/av/include \
 	system/media/audio/include \
 	external/tinycompress/include \
-	external/tinyhal/include \
+	device/xiaomi/mocha/include \
 	device/xiaomi/mocha/tinyalsa/include \
 	external/expat/lib \
 	$(call include-path-for, audio-utils)

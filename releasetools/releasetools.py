@@ -22,24 +22,20 @@ import re
 
 def FullOTA_InstallEnd(info):
     info.script.AppendExtra('''
-# Flash TOS Partition
-package_extract_file("install/firmware-update/tos.img", "/dev/block/platform/sdhci-tegra.3/by-name/TOS");
-# Flash MSC (misc) Partition
-package_extract_file("install/firmware-update/misc.img", "/dev/block/platform/sdhci-tegra.3/by-name/MSC");
-# Flash USP (blob) Partition
-package_extract_file("install/firmware-update/blob", "/dev/block/platform/sdhci-tegra.3/by-name/USP");
-# Flash TWRP recovery (SOS partition, 20 MiB - TWRP image is 20,043,776 bytes)
-package_extract_file("install/firmware-update/twrp.img", "/dev/block/platform/sdhci-tegra.3/by-name/SOS");
+# [mocha 2026-12-06] This block used to append four package_extract_file
+# entries for install/firmware-update/{tos.img,misc.img,blob,twrp.img}. Those
+# files are never present in the OTA (input_zip has no install/firmware-update/),
+# so update-binary aborts and the zip cannot be flashed at all. These firmware
+# partitions do not need reflashing on every update, and writing TWRP into SOS
+# from an OTA is wrong anyway, so the whole block is removed.
 ''')
 
 def IncrementalOTA_InstallEnd(info):
     info.script.AppendExtra('''
-# Flash TOS Partition
-package_extract_file("install/firmware-update/tos.img", "/dev/block/platform/sdhci-tegra.3/by-name/TOS");
-# Flash MSC (misc) Partition
-package_extract_file("install/firmware-update/misc.img", "/dev/block/platform/sdhci-tegra.3/by-name/MSC");
-# Flash USP (blob) Partition
-package_extract_file("install/firmware-update/blob", "/dev/block/platform/sdhci-tegra.3/by-name/USP");
-# Flash TWRP recovery (SOS partition, 20 MiB - TWRP image is 20,043,776 bytes)
-package_extract_file("install/firmware-update/twrp.img", "/dev/block/platform/sdhci-tegra.3/by-name/SOS");
+# [mocha 2026-12-06] This block used to append four package_extract_file
+# entries for install/firmware-update/{tos.img,misc.img,blob,twrp.img}. Those
+# files are never present in the OTA (input_zip has no install/firmware-update/),
+# so update-binary aborts and the zip cannot be flashed at all. These firmware
+# partitions do not need reflashing on every update, and writing TWRP into SOS
+# from an OTA is wrong anyway, so the whole block is removed.
 ''')

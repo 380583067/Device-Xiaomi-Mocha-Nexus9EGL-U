@@ -182,7 +182,9 @@ int st_uart_config(unsigned char install);
 int proc_hci_reset();
 extern int upio_set_bluetooth_power(int on);
 int proc_hci_uartclockset();
-void read_default_bdaddr();
+/* Android 16 clang treats an empty parameter list as a no-arg prototype;
+ * spell out the full prototype. */
+void read_default_bdaddr(bdaddr_t *local_addr);
 int proc_bdaddr();
 
 #endif /* UIM_H */

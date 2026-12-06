@@ -171,9 +171,10 @@ VSYNC_EVENT_PHASE_OFFSET_NS := 7500000
 PRODUCT_ENFORCE_VINTF_MANIFEST_OVERRIDE := true
 DEVICE_MANIFEST_FILE := $(LOCAL_PATH)/manifest.xml
 DEVICE_MATRIX_FILE := $(LOCAL_PATH)/compatibility_matrix.xml
+# LOS 23.2 no longer ships vendor/lineage/config/device_framework_matrix.xml;
+# only the device-tree-local matrix files are used.
 DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE := \
-    $(LOCAL_PATH)/framework_compatibility_matrix.xml \
-    vendor/lineage/config/device_framework_matrix.xml
+    $(LOCAL_PATH)/framework_compatibility_matrix.xml
 
 # IPv6
 BOARD_DISABLE_IPV6 := true
@@ -200,7 +201,7 @@ TARGET_USES_LEGACY_NETD := true
 BUILD_BROKEN_BPF_KERNEL := true
 
 # Kernel
-BOARD_KERNEL_CMDLINE := vpr_resize androidboot.selinux=permissive vmalloc=400M androidboot.hardware=tn8
+BOARD_KERNEL_CMDLINE := vpr_resize androidboot.selinux=permissive vmalloc=400M androidboot.hardware=tn8 console=tty0 ignore_loglevel
 BOARD_KERNEL_BASE := 0x10000000
 BOARD_RAMDISK_OFFSET := 0x02000000
 BOARD_KERNEL_PAGESIZE := 2048

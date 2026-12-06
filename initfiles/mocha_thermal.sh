@@ -30,10 +30,10 @@ log_msg() {
 
 profile_ceiling() {
     case "$1" in
-        0) echo 1044000 ;;   # 节能  (conservative) - keep in sync with power.mocha.rc
-        2) echo 2218500 ;;   # 性能  (ondemand)
-        3) echo 2218500 ;;   # 高性能 (smartmax)
-        *) echo 1836000 ;;   # 标准  (interactive, default)
+        0) echo 1044000 ;;   # power-save (conservative) - keep in sync with power.mocha.rc
+        2) echo 2218500 ;;   # performance (ondemand)
+        3) echo 2218500 ;;   # high-performance (smartmax)
+        *) echo 1836000 ;;   # balanced (interactive, default)
     esac
 }
 
