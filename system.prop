@@ -218,3 +218,26 @@ debug.fdsan=warn_once
 # memory and removes a wakeup source; `adb shell perfetto` and developer-options
 # tracing still work after `setprop persist.traced.enable 1` if ever needed.
 persist.traced.enable=0
+
+# Dalvik heap
+# init_mocha.cpp sets these from vendor_load_properties(), but that hook is no
+# longer linked into init on 16: TARGET_INIT_VENDOR_LIB is ignored, "strings
+# /system/bin/init" contains none of it. Without them ART falls back to its
+# 16 MB default and system_server dies with OutOfMemoryError while writing
+# UsageStats during boot. Values are the 2048 MB tier from
+# phone-xxhdpi-2048-dalvik-heap.mk.
+dalvik.vm.heapstartsize=16m
+dalvik.vm.heapgrowthlimit=192m
+dalvik.vm.heapsize=512m
+dalvik.vm.heaptargetutilization=0.75
+dalvik.vm.heapminfree=2m
+dalvik.vm.heapmaxfree=8m
+
+# Privapp permissions
+# platform/product etc/build.prop ships "enforce". Once the featureFlag-gated
+# permissions actually exist in framework-res (patches/frameworks/base/0012),
+# every privileged app that uses one without an entry in its
+# privapp-permissions allowlist makes PackageManagerService throw
+# IllegalStateException during systemReady(). This device tree is a bring-up
+# tree, so log instead of refusing to boot.
+ro.control_privapp_permissions=log
