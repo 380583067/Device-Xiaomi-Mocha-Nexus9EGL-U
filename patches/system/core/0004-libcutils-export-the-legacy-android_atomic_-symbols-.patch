@@ -1,30 +1,3 @@
-From 78ae09a9332f45564daaf2ef6c57571e4ae93b9d Mon Sep 17 00:00:00 2001
-From: mocha <build@local>
-Date: Sun, 29 Nov 2026 19:48:07 +0800
-Subject: [PATCH] libcutils: export the legacy android_atomic_* symbols again
-
-The cutils/atomic.h helpers became header-only static inline in newer
-Android releases and libcutils stopped exporting them. Old 32-bit
-vendor blobs (Tegra K1 hwcomposer.tegra.so, gralloc.nvgpu.so,
-libnvgr.so) link libcutils and resolve android_atomic_inc,
-android_atomic_dec, android_atomic_acquire_load,
-android_atomic_acquire_store and android_atomic_release_store
-dynamically; on this tree every vendor HAL died with 'cannot locate
-symbol android_atomic_*' because the blobs were previously served by
-linker shim libraries, whose LD_SHIM_LIBS support no longer exists in
-the Android 15 linker.
-
-Compile cutils/atomic.h with ANDROID_ATOMIC_INLINE forced to empty so
-the definitions materialize out-of-line with external linkage in
-libcutils itself. In-tree callers keep their static inline copies.
-
-Change-Id: Iatomiccompat20261129
----
- libcutils/Android.bp      |  1 +
- libcutils/atomic_compat.c | 18 ++++++++++++++++++
- 2 files changed, 19 insertions(+)
- create mode 100644 libcutils/atomic_compat.c
-
 diff --git a/libcutils/Android.bp b/libcutils/Android.bp
 index ec9b754..b4cf333 100644
 --- a/libcutils/Android.bp
@@ -61,3 +34,124 @@ index 0000000..2ba5531
 + */
 +#define ANDROID_ATOMIC_INLINE
 +#include <cutils/atomic.h>
+diff --git a/libcutils/include/cutils/atomic.h b/libcutils/include/cutils/atomic.h
+index 68e00be..1267e69 100644
+--- a/libcutils/include/cutils/atomic.h
++++ b/libcutils/include/cutils/atomic.h
+@@ -21,6 +21,16 @@
+ #include <sys/types.h>
+ #include <stdatomic.h>
+ 
++/* [mocha 2026-12-06] Old 32-bit vendor blobs (hwcomposer.tegra.so,
++ * gralloc.nvgpu.so, libnvgr.so) resolve android_atomic_* dynamically from
++ * libcutils. Default to the historical static inline behaviour, but let a
++ * translation unit (libcutils/atomic_compat.c) define this to empty so the
++ * helpers are emitted with external linkage and exported again.
++ */
++#ifndef ANDROID_ATOMIC_INLINE
++#define ANDROID_ATOMIC_INLINE static inline
++#endif
++
+ /*
+  * A handful of basic atomic operations.
+  * THESE ARE HERE FOR LEGACY REASONS ONLY.  AVOID.
+@@ -82,28 +92,28 @@ static inline volatile atomic_int_least32_t* to_atomic_int_least32_t(volatile co
+  * These have the same characteristics (e.g. what happens on overflow)
+  * as the equivalent non-atomic C operations.
+  */
+-static inline int32_t android_atomic_inc(volatile int32_t* addr) {
++ANDROID_ATOMIC_INLINE int32_t android_atomic_inc(volatile int32_t* addr) {
+     volatile atomic_int_least32_t* a = to_atomic_int_least32_t(addr);
+         /* Int32_t, if it exists, is the same as int_least32_t. */
+     return atomic_fetch_add_explicit(a, 1, memory_order_release);
+ }
+ 
+-static inline int32_t android_atomic_dec(volatile int32_t* addr) {
++ANDROID_ATOMIC_INLINE int32_t android_atomic_dec(volatile int32_t* addr) {
+     volatile atomic_int_least32_t* a = to_atomic_int_least32_t(addr);
+     return atomic_fetch_sub_explicit(a, 1, memory_order_release);
+ }
+ 
+-static inline int32_t android_atomic_add(int32_t value, volatile int32_t* addr) {
++ANDROID_ATOMIC_INLINE int32_t android_atomic_add(int32_t value, volatile int32_t* addr) {
+     volatile atomic_int_least32_t* a = to_atomic_int_least32_t(addr);
+     return atomic_fetch_add_explicit(a, value, memory_order_release);
+ }
+ 
+-static inline int32_t android_atomic_and(int32_t value, volatile int32_t* addr) {
++ANDROID_ATOMIC_INLINE int32_t android_atomic_and(int32_t value, volatile int32_t* addr) {
+     volatile atomic_int_least32_t* a = to_atomic_int_least32_t(addr);
+     return atomic_fetch_and_explicit(a, value, memory_order_release);
+ }
+ 
+-static inline int32_t android_atomic_or(int32_t value, volatile int32_t* addr) {
++ANDROID_ATOMIC_INLINE int32_t android_atomic_or(int32_t value, volatile int32_t* addr) {
+     volatile atomic_int_least32_t* a = to_atomic_int_least32_t(addr);
+     return atomic_fetch_or_explicit(a, value, memory_order_release);
+ }
+@@ -122,12 +132,12 @@ static inline int32_t android_atomic_or(int32_t value, volatile int32_t* addr) {
+  * using release loads or replacing them with anything other than
+  * locks or default sequentially consistent atomics.
+  */
+-static inline int32_t android_atomic_acquire_load(volatile const int32_t* addr) {
++ANDROID_ATOMIC_INLINE int32_t android_atomic_acquire_load(volatile const int32_t* addr) {
+     volatile atomic_int_least32_t* a = to_atomic_int_least32_t(addr);
+     return atomic_load_explicit(a, memory_order_acquire);
+ }
+ 
+-static inline int32_t android_atomic_release_load(volatile const int32_t* addr) {
++ANDROID_ATOMIC_INLINE int32_t android_atomic_release_load(volatile const int32_t* addr) {
+     volatile atomic_int_least32_t* a = to_atomic_int_least32_t(addr);
+     atomic_thread_fence(memory_order_seq_cst);
+     /* Any reasonable clients of this interface would probably prefer   */
+@@ -149,14 +159,14 @@ static inline int32_t android_atomic_release_load(volatile const int32_t* addr)
+  * atomic_thread_fence (typically with memory_order_release,
+  * not memory_order_acquire!) instead.
+  */
+-static inline void android_atomic_acquire_store(int32_t value, volatile int32_t* addr) {
++ANDROID_ATOMIC_INLINE void android_atomic_acquire_store(int32_t value, volatile int32_t* addr) {
+     volatile atomic_int_least32_t* a = to_atomic_int_least32_t(addr);
+     atomic_store_explicit(a, value, memory_order_relaxed);
+     atomic_thread_fence(memory_order_seq_cst);
+     /* Again overly conservative to accomodate weird clients.   */
+ }
+ 
+-static inline void android_atomic_release_store(int32_t value, volatile int32_t* addr) {
++ANDROID_ATOMIC_INLINE void android_atomic_release_store(int32_t value, volatile int32_t* addr) {
+     volatile atomic_int_least32_t* a = to_atomic_int_least32_t(addr);
+     atomic_store_explicit(a, value, memory_order_release);
+ }
+@@ -173,7 +183,7 @@ static inline void android_atomic_release_store(int32_t value, volatile int32_t*
+  * Implementations that use the release CAS in a loop may be less efficient
+  * than possible, because we re-issue the memory barrier on each iteration.
+  */
+-static inline int android_atomic_acquire_cas(int32_t oldvalue, int32_t newvalue,
++ANDROID_ATOMIC_INLINE int android_atomic_acquire_cas(int32_t oldvalue, int32_t newvalue,
+                                              volatile int32_t* addr) {
+     volatile atomic_int_least32_t* a = to_atomic_int_least32_t(addr);
+     return !atomic_compare_exchange_strong_explicit(
+@@ -182,7 +192,7 @@ static inline int android_atomic_acquire_cas(int32_t oldvalue, int32_t newvalue,
+                                           memory_order_acquire);
+ }
+ 
+-static inline int android_atomic_release_cas(int32_t oldvalue, int32_t newvalue,
++ANDROID_ATOMIC_INLINE int android_atomic_release_cas(int32_t oldvalue, int32_t newvalue,
+                                              volatile int32_t* addr) {
+     volatile atomic_int_least32_t* a = to_atomic_int_least32_t(addr);
+     return !atomic_compare_exchange_strong_explicit(
+@@ -194,13 +204,13 @@ static inline int android_atomic_release_cas(int32_t oldvalue, int32_t newvalue,
+ /*
+  * Fence primitives.
+  */
+-static inline void android_compiler_barrier(void) {
++ANDROID_ATOMIC_INLINE void android_compiler_barrier(void) {
+     __asm__ __volatile__ ("" : : : "memory");
+     /* Could probably also be:                          */
+     /* atomic_signal_fence(memory_order_seq_cst);       */
+ }
+ 
+-static inline void android_memory_barrier(void) {
++ANDROID_ATOMIC_INLINE void android_memory_barrier(void) {
+     atomic_thread_fence(memory_order_seq_cst);
+ }
+ 

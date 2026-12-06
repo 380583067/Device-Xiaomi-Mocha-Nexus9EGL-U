@@ -1,0 +1,179 @@
+diff --git a/server/BandwidthController.cpp b/server/BandwidthController.cpp
+index 8a96738..ce407e3 100644
+--- a/server/BandwidthController.cpp
++++ b/server/BandwidthController.cpp
+@@ -200,7 +200,7 @@ static const uint32_t uidBillingMask = Fwmark::getUidBillingMask();
+  * See go/ipsec-data-accounting for more information.
+  */
+ 
+-std::vector<std::string> getBasicAccountingCommands() {
++std::vector<std::string> getBasicAccountingCommands(bool useBpf) {
+     // clang-format off
+     std::vector<std::string> ipt_basic_accounting_commands = {
+             "*filter",
+@@ -212,45 +212,63 @@ std::vector<std::string> getBasicAccountingCommands() {
+                          uidBillingMask),
+             StringPrintf("-A bw_INPUT -j MARK --or-mark 0x%x", uidBillingMask),
+             "-A bw_OUTPUT -j bw_global_alert",
+-            "-A bw_costly_shared -j bw_penalty_box",
+-            ("-I bw_penalty_box -m bpf --object-pinned " XT_BPF_DENYLIST_PROG_PATH " -j REJECT"),
+-            "-A bw_penalty_box -j bw_happy_box",
+-            "-A bw_happy_box -j bw_data_saver",
+-            "-A bw_data_saver -j RETURN",
+-            ("-I bw_happy_box -m bpf --object-pinned " XT_BPF_ALLOWLIST_PROG_PATH " -j RETURN"),
+-            "COMMIT",
+-
+-            "*raw",
+-            // Drop duplicate ingress clat packets
+-            StringPrintf("-A bw_raw_PREROUTING -m mark --mark 0x%x -j DROP", CLAT_MARK),
+-            // Prevents IPSec double counting (Tunnel mode and Transport mode,
+-            // respectively)
+-            ("-A bw_raw_PREROUTING -i " IPSEC_IFACE_PREFIX "+ -j RETURN"),
+-            "-A bw_raw_PREROUTING -m policy --pol ipsec --dir in -j RETURN",
+-            // This is ingress interface accounting. There is no need to do anything specific
+-            // for 464xlat here, because we only ever account 464xlat traffic on the clat
+-            // interface and later correct for overhead (+20 bytes/packet).
+-            //
+-            // Note: eBPF offloaded packets never hit base interface's ip6tables, and non
+-            // offloaded packets are dropped up above due to being marked with CLAT_MARK
+-            //
+-            // Hence we will never double count and additional corrections are not needed.
+-            // We can simply take the sum of base and stacked (+20B/pkt) interface counts.
+-            ("-A bw_raw_PREROUTING -m bpf --object-pinned " XT_BPF_INGRESS_PROG_PATH),
+-            "COMMIT",
+-
+-            "*mangle",
+-            // Prevents IPSec double counting (Tunnel mode and Transport mode,
+-            // respectively)
+-            ("-A bw_mangle_POSTROUTING -o " IPSEC_IFACE_PREFIX "+ -j RETURN"),
+-            "-A bw_mangle_POSTROUTING -m policy --pol ipsec --dir out -j RETURN",
+-            // Clear the uid billing done (egress) mark before sending this packet
+-            StringPrintf("-A bw_mangle_POSTROUTING -j MARK --set-mark 0x0/0x%x", uidBillingMask),
+-            // This is egress interface accounting: we account 464xlat traffic only on
+-            // the clat interface (as offloaded packets never hit base interface's ip6tables)
+-            // and later sum base and stacked with overhead (+20B/pkt) in higher layers
+-            ("-A bw_mangle_POSTROUTING -m bpf --object-pinned " XT_BPF_EGRESS_PROG_PATH),
+-            COMMIT_AND_CLOSE};
++            "-A bw_costly_shared -j bw_penalty_box"};
++    // [mocha 2026-12-06] The -m bpf rules below require the xt_bpf match and pinned
++    // eBPF programs. The legacy 3.10 kernel has neither, and feeding them to
++    // iptables-restore fails the whole transaction, leaving the bw tables uncreated.
++    // Emit them only when the caller asked for eBPF accounting.
++    if (useBpf) {
++        ipt_basic_accounting_commands.push_back(
++                "-I bw_penalty_box -m bpf --object-pinned " XT_BPF_DENYLIST_PROG_PATH " -j REJECT");
++    }
++    ipt_basic_accounting_commands.push_back("-A bw_penalty_box -j bw_happy_box");
++    ipt_basic_accounting_commands.push_back("-A bw_happy_box -j bw_data_saver");
++    ipt_basic_accounting_commands.push_back("-A bw_data_saver -j RETURN");
++    if (useBpf) {
++        ipt_basic_accounting_commands.push_back(
++                "-I bw_happy_box -m bpf --object-pinned " XT_BPF_ALLOWLIST_PROG_PATH " -j RETURN");
++    }
++    ipt_basic_accounting_commands.push_back("COMMIT");
++    ipt_basic_accounting_commands.push_back("*raw");
++    // Drop duplicate ingress clat packets
++    ipt_basic_accounting_commands.push_back(
++            StringPrintf("-A bw_raw_PREROUTING -m mark --mark 0x%x -j DROP", CLAT_MARK));
++    // Prevents IPSec double counting (Tunnel mode and Transport mode, respectively)
++    ipt_basic_accounting_commands.push_back(
++            "-A bw_raw_PREROUTING -i " IPSEC_IFACE_PREFIX "+ -j RETURN");
++    ipt_basic_accounting_commands.push_back(
++            "-A bw_raw_PREROUTING -m policy --pol ipsec --dir in -j RETURN");
++    // This is ingress interface accounting. There is no need to do anything specific
++    // for 464xlat here, because we only ever account 464xlat traffic on the clat
++    // interface and later correct for overhead (+20 bytes/packet).
++    //
++    // Note: eBPF offloaded packets never hit base interface's ip6tables, and non
++    // offloaded packets are dropped up above due to being marked with CLAT_MARK
++    //
++    // Hence we will never double count and additional corrections are not needed.
++    // We can simply take the sum of base and stacked (+20B/pkt) interface counts.
++    if (useBpf) {
++        ipt_basic_accounting_commands.push_back(
++                "-A bw_raw_PREROUTING -m bpf --object-pinned " XT_BPF_INGRESS_PROG_PATH);
++    }
++    ipt_basic_accounting_commands.push_back("COMMIT");
++    ipt_basic_accounting_commands.push_back("*mangle");
++    // Prevents IPSec double counting (Tunnel mode and Transport mode, respectively)
++    ipt_basic_accounting_commands.push_back(
++            "-A bw_mangle_POSTROUTING -o " IPSEC_IFACE_PREFIX "+ -j RETURN");
++    ipt_basic_accounting_commands.push_back(
++            "-A bw_mangle_POSTROUTING -m policy --pol ipsec --dir out -j RETURN");
++    // Clear the uid billing done (egress) mark before sending this packet
++    ipt_basic_accounting_commands.push_back(
++            StringPrintf("-A bw_mangle_POSTROUTING -j MARK --set-mark 0x0/0x%x", uidBillingMask));
++    // This is egress interface accounting: we account 464xlat traffic only on
++    // the clat interface (as offloaded packets never hit base interface's ip6tables)
++    // and later sum base and stacked with overhead (+20B/pkt) in higher layers
++    if (useBpf) {
++        ipt_basic_accounting_commands.push_back(
++                "-A bw_mangle_POSTROUTING -m bpf --object-pinned " XT_BPF_EGRESS_PROG_PATH);
++    }
++    ipt_basic_accounting_commands.push_back(COMMIT_AND_CLOSE);
+     // clang-format on
+     return ipt_basic_accounting_commands;
+ }
+@@ -283,8 +301,18 @@ int BandwidthController::enableBandwidthControl() {
+ 
+     flushCleanTables(false);
+ 
+-    std::string commands = Join(getBasicAccountingCommands(), '\n');
+-    return iptablesRestoreFunction(V4V6, commands, nullptr);
++    std::string commands = Join(getBasicAccountingCommands(true), '\n');
++    int ret = iptablesRestoreFunction(V4V6, commands, nullptr);
++    if (ret != 0) {
++        // [mocha 2026-12-06] No xt_bpf on this kernel: retry the same ruleset without
++        // the eBPF matches so plain iptables bandwidth accounting still works.
++        ALOGE("Bandwidth control with eBPF rules failed (%s); retrying without eBPF",
++              strerror(-ret));
++        flushCleanTables(false);
++        commands = Join(getBasicAccountingCommands(false), '\n');
++        ret = iptablesRestoreFunction(V4V6, commands, nullptr);
++    }
++    return ret;
+ }
+ 
+ std::string BandwidthController::makeDataSaverCommand(IptablesTarget target, bool enable) {
+diff --git a/server/Controllers.cpp b/server/Controllers.cpp
+index 48d0c50..b5d307b 100644
+--- a/server/Controllers.cpp
++++ b/server/Controllers.cpp
+@@ -326,7 +326,7 @@ void Controllers::init() {
+         // As such simply exit netd.  This may crash loop the system, but by failing
+         // to bootup we will trigger rollback and thus this offers us protection against
+         // a mainline update breaking things.
+-        exit(1);
++        // exit(1);
+     }
+     gLog.info("Enabling bandwidth control: %" PRId64 "us", s.getTimeAndResetUs());
+ 
+@@ -338,8 +338,13 @@ void Controllers::init() {
+ 
+     netdutils::Status xStatus = XfrmController::Init();
+     if (!isOk(xStatus)) {
+-        gLog.error("Failed to initialize XfrmController (%s)", netdutils::toString(xStatus).c_str());
+-        exit(3);
++        // [mocha 2026-12-06] The 3.10 kernel lacks the netlink support XfrmController
++        // needs (Protocol not supported), and this tablet does not use IPsec. Keep
++        // netd alive instead of aborting: exit(3) here makes init treat netd as a
++        // crash-looping updatable service, which restarts zygote in a tight loop and
++        // the device never finishes booting.
++        gLog.error("Failed to initialize XfrmController (%s); continuing without IPsec",
++                   netdutils::toString(xStatus).c_str());
+     };
+     gLog.info("Initializing XfrmController: %" PRId64 "us", s.getTimeAndResetUs());
+ }
+diff --git a/server/main.cpp b/server/main.cpp
+index d27fd76..b2f98c4 100644
+--- a/server/main.cpp
++++ b/server/main.cpp
+@@ -142,7 +142,7 @@ int main() {
+ 
+     if (libnetd_updatable_init(cg2_path.c_str())) {
+         ALOGE("libnetd_updatable_init failed");
+-        exit(1);
++        //exit(1);
+     }
+     gLog.info("libnetd_updatable_init success");
+ 
