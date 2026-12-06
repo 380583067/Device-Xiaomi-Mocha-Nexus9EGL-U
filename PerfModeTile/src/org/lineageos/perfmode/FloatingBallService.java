@@ -26,6 +26,7 @@ import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.hardware.input.InputManager;
+import android.hardware.input.InputManagerGlobal;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
@@ -371,7 +372,8 @@ public class FloatingBallService extends Service {
                     break;
             }
 
-            InputManager im = InputManager.getInstance();
+            // Android 16 removed the hidden InputManager.getInstance(); use InputManagerGlobal
+            InputManagerGlobal im = InputManagerGlobal.getInstance();
             if (im == null) {
                 Log.w(TAG, "no InputManager");
                 return;
