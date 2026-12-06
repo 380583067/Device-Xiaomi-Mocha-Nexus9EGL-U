@@ -1,0 +1,40 @@
+From: mocha <build@local>
+Subject: [PATCH] sensorservice: do not poke a blocking legacy sensors HAL
+
+connectHidlServiceV1_0() pokes the HAL with a zero-size poll() before
+ accepting the connection, to make a HAL left over from a previous
+ system_server kill itself. The legacy multihal this board uses blocks in
+ poll() until data arrives, so the poke never returns and system_server
+ waits for sensorservice forever - the boot animation never ends.
+
+ Getting the service is enough here: init starts the HAL together with
+ system_server, so there is no stale instance to kill.
+---
+diff --git a/services/sensorservice/HidlSensorHalWrapper.cpp b/services/sensorservice/HidlSensorHalWrapper.cpp
+index 8c867bd..276b294 100644
+--- a/services/sensorservice/HidlSensorHalWrapper.cpp
++++ b/services/sensorservice/HidlSensorHalWrapper.cpp
+@@ -432,14 +432,15 @@ ISensorHalWrapper::HalConnectionStatus HidlSensorHalWrapper::connectHidlServiceV
+ 
+         mSensors = new ISensorsWrapperV1_0(sensors);
+         mRestartWaiter->reset();
+-        // Poke ISensor service. If it has lingering connection from previous generation of
+-        // system server, it will kill itself. There is no intention to handle the poll result,
+-        // which will be done since the size is 0.
+-        if (mSensors->poll(0, [](auto, const auto&, const auto&) {}).isOk()) {
+-            // ok to continue
+-            connectionStatus = HalConnectionStatus::CONNECTED;
+-            break;
+-        }
++        // [mocha 2026-12-05] Do not poke the HAL with a zero-size poll here.
++        // The legacy multihal this board uses blocks in poll() until data
++        // arrives, so the poke never returns and system_server waits for
++        // sensorservice forever (stuck at the boot animation). The poke only
++        // exists to make a HAL left over from a previous system_server kill
++        // itself; on this board the HAL is started by init together with
++        // system_server, so getting the service is enough.
++        connectionStatus = HalConnectionStatus::CONNECTED;
++        break;
+ 
+         // hidl service is restarting, pointer is invalid.
+         mSensors = nullptr;

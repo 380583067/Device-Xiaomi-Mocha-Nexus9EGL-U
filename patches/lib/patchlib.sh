@@ -195,6 +195,18 @@ pl_is_applied() {
     if git -C "$repo" apply --reverse --check "$patch" >/dev/null 2>&1; then
         return 0
     fi
+    # Same check with zero context: a later patch in the same series may have
+    # rewritten the lines around the change without touching the change itself.
+    if git -C "$repo" apply --reverse --check -C0 "$patch" >/dev/null 2>&1; then
+        return 0
+    fi
+    # Fallback 1: every added line of the patch is already present in the
+    # worktree. Reverse-apply cannot be used when a later patch in the same
+    # series rewrote the surrounding lines, which is common for the display and
+    # BPF series where several patches touch one function.
+    if pl_added_lines_present "$patch"; then
+        return 0
+    fi
     pid="$(git patch-id --stable < "$patch" 2>/dev/null | cut -d' ' -f1)"
     [[ -n "$pid" ]] || return 1
     # 200 rather than 40: the device tree itself carries dozens of patch-archive
@@ -207,6 +219,48 @@ pl_is_applied() {
         fi
     done
     return 1
+}
+
+# True when every non-empty added line of a patch already appears in the file it
+# targets. Used as a fallback for pl_is_applied when reverse-apply is defeated by
+# a later patch that rewrote the same region.
+pl_added_lines_present() {
+    local patch="$1" repo file line missing=0 seen=0
+    repo="$(pl_repo_path "$patch")"
+
+    while IFS= read -r file; do
+        local target="$repo/$file"
+        [[ -f "$target" ]] || return 1
+        while IFS= read -r line; do
+            [[ -z "$line" ]] && continue
+            seen=$((seen + 1))
+            grep -qF -- "$line" "$target" || { missing=$((missing + 1)); }
+        done < <(awk -v want="$file" '
+            /^\+\+\+ b\// { cur = substr($0, 7); next }
+            cur == want && /^\+/ && !/^\+\+\+/ { print substr($0, 2) }
+        ' "$patch")
+    done < <(sed -n 's|^+++ b/||p' "$patch" | sort -u)
+
+    # A removal-only patch adds nothing, so fall back to the removed lines: if
+    # none of them is still in the file the change has been applied.
+    if (( seen == 0 )); then
+        local removed=0
+        while IFS= read -r file; do
+            local target="$repo/$file"
+            [[ -f "$target" ]] || return 1
+            while IFS= read -r line; do
+                [[ -z "$line" ]] && continue
+                removed=$((removed + 1))
+                grep -qF -- "$line" "$target" && return 1
+            done < <(awk -v want="$file" '
+                /^\+\+\+ b\// { cur = substr($0, 7); next }
+                cur == want && /^-/ && !/^---/ { print substr($0, 2) }
+            ' "$patch")
+        done < <(sed -n 's|^+++ b/||p' "$patch" | sort -u)
+        (( removed > 0 )) && return 0
+        return 1
+    fi
+    (( missing == 0 ))
 }
 
 # True when the change applies cleanly to the current worktree.

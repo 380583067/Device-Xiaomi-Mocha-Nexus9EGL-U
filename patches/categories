@@ -101,3 +101,7 @@ usb      packages/modules/adb
 # killed processes under memory pressure.
 memory   system/memory
 sepolicy system/sepolicy
+
+# platform_testing's test_package references host test modules missing from
+# this tree, which blocks Soong analysis.
+build    platform_testing

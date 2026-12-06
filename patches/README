@@ -1,5 +1,39 @@
-Mocha (Xiaomi Mi Pad 1, Tegra K1) LineageOS 22.2 patch set
+Mocha (Xiaomi Mi Pad 1, Tegra K1) LineageOS 23.2 patch set
 ==========================================================
+
+Android 16 (LineageOS 23.2) port
+--------------------------------
+
+The series was carried over from 22.2. On 23.2:
+
+  * 48 patches apply cleanly and are the active series. This is the
+    configuration that boots to the boot animation; it is the baseline.
+  * 26 patches are parked as `*.patch.pending`. They were written against the
+    22.2 sources (mostly the display/RenderEngine series) and need reworking
+    against the 23.2 code before they can come back.
+  * 52 patches are parked as `*.patch.ref`. They are the Android 16 ports of the
+    legacy-device fixes published in rINanDO/galaxys2-patches (LOS-23.2):
+    bionic (6), frameworks/base (7), system/core (6), NetworkStack (5),
+    build/make (5), system/netd (4), frameworks/native (4), Connectivity (3),
+    system/bpf (2) and one each in art, external/perfetto, DnsResolver,
+    system/libhwbinder, system/linkerconfig, system/memory/lmkd, system/vold,
+    build/soong, hardware/ril and vendor/lineage.
+
+    They are parked because a build with them does not boot: the device stops
+    at the bootloader and falls back to fastboot, and it does so even with the
+    known-good 22.2 boot image, so the system they produce is the problem, not
+    the kernel. The most suspicious entries are the two Treble switches
+    (build/make sets PRODUCT_FULL_TREBLE false, system/linkerconfig reverts
+    "all devices are treble now"); mocha was built as a Treble device, so
+    flipping that at build time leaves the linker namespace configuration
+    inconsistent. They need to be brought back one project at a time with a
+    boot test after each step.
+
+  * The boot image must NOT carry the DTB on this board. mkbootimg writes
+    dt_size at header offset 40, which the 2014 Tegra bootloader reads as
+    header_version, so any non-zero value makes it reject the image. The
+    working 22.2 image carried the DTB, but the 23.2 images that boot are the
+    ones built without it - keep mkbootimg.mk plain.
 
 Every change this device tree needs outside of `device/xiaomi/mocha` lives here
 as a patch, grouped by the LineageOS source project it belongs to. Nothing in

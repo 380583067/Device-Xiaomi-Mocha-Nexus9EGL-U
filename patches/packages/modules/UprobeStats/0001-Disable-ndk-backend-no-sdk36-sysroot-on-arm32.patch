@@ -1,0 +1,16 @@
+diff --git a/service/aidl/Android.bp b/service/aidl/Android.bp
+index 06c9279..1a6214b 100644
+--- a/service/aidl/Android.bp
++++ b/service/aidl/Android.bp
+@@ -36,5 +36,11 @@ aidl_interface {
+         rust: {
+             apex_available: ["com.android.uprobestats"],
+         },
++        ndk: {
++            // mocha is arm32: the sdk 36 NDK sysroot (crtbegin_so/crtend_so
++            // with sdk version 36) is unavailable, and this interface is
++            // only consumed inside the uprobestats APEX via java/rust.
++            enabled: false,
++        },
+     },
+ }
