@@ -1,18 +1,72 @@
 From 4ca6ca1f26c54fab59f31e28604e26ca9ea52178 Mon Sep 17 00:00:00 2001
-From: Dominggoes Isakh <drjisakh@gmail.com>
-Date: Sun, 9 Feb 2025 11:59:57 -0500
-Subject: [PATCH] BpfMap: Ignore missing mapFd for BPF-less devices
+From: 380583067 <www.1064326656@qq.com>
+Date: Mon, 7 Dec 2026 03:56:00 +0800
+Subject: [PATCH] BpfMap: tolerate every BPF-less path, not just updateEntry
 
-Change-Id: Iea37b1a226c5837a0bced36b33bc621f64c7dd57
+Based on the original guard from Dominggoes Isakh
+(<Iea37b1a226c5837a0bced36b33bc621f64c7dd57>) which only covered
+updateEntry(). On a kernel without BPF map support (Tegra 124, 3.10) the
+map fd is always null, so readEntry/deleteEntry/clear/getFirstKey and the
+constructor also have to return early instead of dereferencing it.
+
+ENOSYS is mapped to the usual "map not found" results so callers fall back
+to their legacy paths.
 ---
- .../com/android/net/module/util/BpfMap.java       | 15 +++++++++++++++
- 1 file changed, 15 insertions(+)
+ .../device/com/android/net/module/util/BpfMap.java | 33 +++++++++++++++++++++-
 
 diff --git a/staticlibs/device/com/android/net/module/util/BpfMap.java b/staticlibs/device/com/android/net/module/util/BpfMap.java
-index 0fbc25d..2afa4c7 100644
+index 5488706..af7f0c7 100644
 --- a/staticlibs/device/com/android/net/module/util/BpfMap.java
 +++ b/staticlibs/device/com/android/net/module/util/BpfMap.java
-@@ -135,6 +135,8 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+@@ -18,8 +18,10 @@ package com.android.net.module.util;
+ import static android.system.OsConstants.EBUSY;
+ import static android.system.OsConstants.EEXIST;
+ import static android.system.OsConstants.ENOENT;
++import static android.system.OsConstants.ENOSYS;
+ 
+ import android.os.Build;
++import android.util.Log;
+ import android.os.ParcelFileDescriptor;
+ import android.system.ErrnoException;
+ import android.util.Pair;
+@@ -44,6 +46,7 @@ import java.util.concurrent.ConcurrentHashMap;
+  */
+ @RequiresApi(Build.VERSION_CODES.S)
+ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V> {
++    private static final String TAG = "BpfMap";
+     static {
+         System.loadLibrary(JniUtil.getJniLibraryName(BpfMap.class.getPackage()));
+     }
+@@ -72,6 +75,7 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+ 
+     // The following is (ab)used by BpfBitmap.java
+     /* package */ int getFd() {
++        if (mMapFd == null) return -1;
+         return mMapFd.getFd();
+     }
+ 
+@@ -124,7 +128,19 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+         mValueClass = value;
+         mKeySize = Struct.getSize(key);
+         mValueSize = Struct.getSize(value);
+-        mMapFd = cachedBpfFdGet(path, flag, mKeySize, mValueSize);
++        ParcelFileDescriptor fd;
++        try {
++            fd = cachedBpfFdGet(path, flag, mKeySize, mValueSize);
++        } catch (ErrnoException e) {
++            // [mocha 2026-12-06] Kernels without bpf() (e.g. 3.10) answer every map
++            // lookup with ENOSYS. Keep the map object usable with a null fd: every
++            // accessor below already degrades to a no-op, so callers survive instead
++            // of aborting system_server during boot.
++            if (e.errno != ENOSYS) throw e;
++            Log.w(TAG, "bpf() is not available; " + path + " becomes a no-op map");
++            fd = null;
++        }
++        mMapFd = fd;
+     }
+ 
+     /**
+@@ -144,6 +160,8 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
       */
      @Override
      public void updateEntry(K key, V value) throws ErrnoException {
@@ -21,7 +75,7 @@ index 0fbc25d..2afa4c7 100644
          nativeWriteToMapEntry(mMapFd.getFd(), key.writeToBytes(), value.writeToBytes(), BPF_ANY);
      }
  
-@@ -145,6 +147,8 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+@@ -154,6 +172,8 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
      @Override
      public void insertEntry(K key, V value)
              throws ErrnoException, IllegalStateException {
@@ -30,7 +84,7 @@ index 0fbc25d..2afa4c7 100644
          try {
              nativeWriteToMapEntry(mMapFd.getFd(), key.writeToBytes(), value.writeToBytes(),
                      BPF_NOEXIST);
-@@ -162,6 +166,8 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+@@ -171,6 +191,8 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
      @Override
      public void replaceEntry(K key, V value)
              throws ErrnoException, NoSuchElementException {
@@ -39,7 +93,7 @@ index 0fbc25d..2afa4c7 100644
          try {
              nativeWriteToMapEntry(mMapFd.getFd(), key.writeToBytes(), value.writeToBytes(),
                      BPF_EXIST);
-@@ -181,6 +187,8 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+@@ -190,6 +212,8 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
      @Override
      public boolean insertOrReplaceEntry(K key, V value)
              throws ErrnoException {
@@ -48,7 +102,7 @@ index 0fbc25d..2afa4c7 100644
          try {
              nativeWriteToMapEntry(mMapFd.getFd(), key.writeToBytes(), value.writeToBytes(),
                      BPF_NOEXIST);
-@@ -207,11 +215,14 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+@@ -216,11 +240,14 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
      /** Remove existing key from eBpf map. Return false if map was not modified. */
      @Override
      public boolean deleteEntry(K key) throws ErrnoException {
@@ -63,7 +117,7 @@ index 0fbc25d..2afa4c7 100644
  
          if (!nativeGetNextMapKey(mMapFd.getFd(),
                                   key == null ? null : key.writeToBytes(),
-@@ -243,6 +254,8 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+@@ -250,6 +277,8 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
      /** Check whether a key exists in the map. */
      @Override
      public boolean containsKey(@NonNull K key) throws ErrnoException {
@@ -72,7 +126,7 @@ index 0fbc25d..2afa4c7 100644
          Objects.requireNonNull(key);
  
          byte[] rawValue = new byte[mValueSize];
-@@ -252,6 +265,8 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+@@ -259,6 +288,8 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
      /** Retrieve a value from the map. Return null if there is no such key. */
      @Override
      public V getValue(@NonNull K key) throws ErrnoException {

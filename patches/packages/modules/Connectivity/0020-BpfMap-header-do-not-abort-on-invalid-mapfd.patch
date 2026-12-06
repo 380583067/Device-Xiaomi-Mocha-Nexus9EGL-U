@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: 380583067 <www.1064326656@qq.com>
+Date: Mon, 7 Dec 2026 03:58:00 +0800
+Subject: [PATCH] BpfMap header: do not abort when the kernel has no BPF maps
+
+abortOnMismatch() calls Abort() as soon as the map fd is invalid. On the
+Tegra 124 (3.10) kernel there is no BPF map support at all, so mapRetrieveRO()
+always fails and NetworkStatsService.systemReady() -> bootstrapStatsLocked()
+-> parseBpfNetworkStatsDetail() killed system_server with SIGABRT on every
+boot, before the UI ever appeared.
+
+Log and return instead: parsing then fails through the normal Result<>
+error path, the network stats service degrades to an empty snapshot and the
+system keeps booting.
+
+Note: ALOGE cannot be used here, BpfMap.h is also compiled into libraries
+that do not link liblog (libcom.android.tethering.dns_helper), which made
+__android_log_print an undefined symbol at link time. Use fprintf(stderr).
+---
+ bpf/headers/include/bpf/BpfMap.h | 12 +++++++++++-
+
+diff --git a/bpf/headers/include/bpf/BpfMap.h b/bpf/headers/include/bpf/BpfMap.h
+index 8ef564d..35ff2fe 100644
+--- a/bpf/headers/include/bpf/BpfMap.h
++++ b/bpf/headers/include/bpf/BpfMap.h
+@@ -106,7 +106,17 @@ class BpfMapRO {
+ 
+   protected:
+     void abortOnMismatch(bool writable) const {
+-        if (!mMapFd.ok()) Abort(errno, "mMapFd %d is not valid", mMapFd.get());
++        if (!mMapFd.ok()) {
++            // 3.10 kernels have no BPF map support at all, so the fd is always
++            // invalid. Log and return instead of aborting: callers then fail
++            // through the normal Result<> error path rather than taking down
++            // system_server. ALOGE is not usable here, BpfMap.h is also built
++            // into libraries that do not link liblog (e.g. dns_helper).
++            fprintf(stderr, "BpfMapRO: mMapFd %d is not valid (errno=%d); "
++                    "kernel may lack BPF map support\n", mMapFd.get(), errno);
++            fflush(stderr);
++            return;
++        }
+         if (isAtLeastKernelVersion(4, 14)) {
+             int flags = bpfGetFdMapFlags(mMapFd);
+             if (flags < 0) Abort(errno, "bpfGetFdMapFlags fail: flags=%d", flags);
