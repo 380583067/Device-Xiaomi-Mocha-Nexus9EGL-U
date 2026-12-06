@@ -6,12 +6,13 @@ Android 16 (LineageOS 23.2) port
 
 The series was carried over from 22.2. On 23.2:
 
-  * 48 patches apply cleanly and are the active series. This is the
-    configuration that boots to the boot animation; it is the baseline.
-  * 26 patches are parked as `*.patch.pending`. They were written against the
+  * 68 patches apply cleanly and are the active series. This is the
+    configuration that boots all the way to the LineageOS Setup Wizard
+    (sys.boot_completed=1, SystemUI up) on the 3.10 kernel.
+  * 25 patches are parked as `*.patch.pending`. They were written against the
     22.2 sources (mostly the display/RenderEngine series) and need reworking
     against the 23.2 code before they can come back.
-  * 52 patches are parked as `*.patch.ref`. They are the Android 16 ports of the
+  * 43 patches are parked as `*.patch.ref`. They are the Android 16 ports of the
     legacy-device fixes published in rINanDO/galaxys2-patches (LOS-23.2):
     bionic (6), frameworks/base (7), system/core (6), NetworkStack (5),
     build/make (5), system/netd (4), frameworks/native (4), Connectivity (3),
@@ -28,6 +29,37 @@ The series was carried over from 22.2. On 23.2:
     flipping that at build time leaves the linker namespace configuration
     inconsistent. They need to be brought back one project at a time with a
     boot test after each step.
+
+Getting A16 to boot on the 3.10 kernel needed this set of fixes, all in the
+active series. Each one was a distinct system_server death on the way in:
+
+  * framework-res permissions. aapt2 drops every `<permission>` carrying
+    `android:featureFlag` unless the flag is supplied at link time, while
+    AppOpsManager still maps the op at runtime, so system_server died with
+    "Missing permission definition for permission ... associated with app op
+    N" (first RANGING/151, then WRITE_SYSTEM_PREFERENCES/153). The manifest
+    patch strips the attribute from all 135 occurrences and deletes the 20
+    `!flag` duplicates (same permission name, different protectionLevel) so
+    every permission is published unconditionally. AppOpService is also made
+    to warn instead of throwing when a definition is still missing.
+  * BpfMap. abortOnMismatch() called Abort() as soon as the map fd was
+    invalid. A 3.10 kernel has no BPF map support at all, so every
+    netd/networkstats caller took system_server down with SIGABRT. It now logs
+    to stderr and returns, and callers fall through the normal Result<> path.
+  * Dalvik heap. init_mocha.cpp's vendor_load_properties() is not linked into
+    the A16 init (TARGET_INIT_VENDOR_LIB is ignored by this init), so none of
+    dalvik.vm.* was set and ART fell back to a 16 MB heap - OutOfMemoryError
+    while UsageStatsService was writing a file. system.prop now sets the 2 GB
+    tier explicitly.
+  * privapp enforcement. Once the permissions were actually published,
+    ro.control_privapp_permissions=enforce made PackageManager reject the
+    Launcher3 and Shell grants (REQUEST_TASK_HANDOFF, READ_REMOTE_TASKS,
+    INJECT_KEY_EVENTS). Relaxed to log.
+  * access.abx. The boot loop left
+    /data/misc/apexdata/com.android.permission/access.abx at 0 bytes, which
+    fails every subsequent boot. This one is not a patch: delete access.abx
+    and access.abx.reservecopy once from recovery and the system rebuilds
+    them.
 
   * The boot image must NOT carry the DTB on this board. mkbootimg writes
     dt_size at header offset 40, which the 2014 Tegra bootloader reads as
