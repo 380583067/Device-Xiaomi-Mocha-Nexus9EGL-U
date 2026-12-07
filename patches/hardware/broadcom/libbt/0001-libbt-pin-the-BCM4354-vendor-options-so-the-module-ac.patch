@@ -1,0 +1,85 @@
+From: mocha <build@local>
+Subject: [PATCH] libbt: pin the BCM4354 vendor options so the module actually builds
+
+The module lived in its own soong_namespace and read every option through
+soong_config_variable("brcm_libbt", ...). Nothing in this tree declares that
+namespace or sets those variables, so soong never even loaded the module:
+libbt-vendor was never built, the BT HAL could not dlopen it, and Bluetooth
+died on the first HCI write.
+
+Pin the options for this board (BCM4354 over the shared transport, the device
+tree bdroid_buildcfg.h, no A2DP offload) and drop soong_namespace so
+PRODUCT_PACKAGES can see the module again.
+---
+diff --git a/Android.bp b/Android.bp
+index bb78c2b..356ff85 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -1,4 +1,14 @@
+-soong_namespace {}
++// [mocha 2026-12-07] This module used to live in its own soong_namespace and
++// read every option through soong_config_variable("brcm_libbt", ...). Nothing
++// in this tree ever declared that namespace or set those variables, so
++// libbt-vendor was never even loaded by soong and never got built. The BT HAL
++// then failed to dlopen it, left its function table NULL and SIGSEGVd on the
++// first HCI write, which is why Bluetooth never came up.
++//
++// Pin the options for this board instead: a Broadcom BCM4354 over the shared
++// transport with the device tree's own bdroid_buildcfg.h, no A2DP offload and
++// no BCM4343 quirks. Dropping soong_namespace puts the module back in the
++// default namespace so PRODUCT_PACKAGES can actually see it.
+ 
+ package {
+     // See: http://go/android-license-faq
+@@ -11,12 +21,7 @@ cc_genrule {
+     name: "gen-libbt-vnd_buildcfg.h",
+     proprietary: true,
+     tool_files: ["gen-buildcfg.sh"],
+-    srcs: select((soong_config_variable("brcm_libbt", "custom_bt_config"),
+-                  soong_config_variable("brcm_libbt", "device")), {
+-        (any @ custom_bt_config, default): [custom_bt_config],
+-        (default, any @ device): ["include/vnd_" + device + ".txt"],
+-        (default, default): ["include/vnd_generic.txt"],
+-    }),
++    srcs: ["include/vnd_generic.txt"],
+     out: ["vnd_buildcfg.h"],
+     cmd: "$(location gen-buildcfg.sh) $(in) $(out)",
+ }
+@@ -30,22 +35,15 @@ cc_library_shared {
+         "-Wno-unused-function",
+         "-Wno-unused-parameter",
+         "-Wno-unused-variable",
+-    ] + select(soong_config_variable("brcm_libbt", "bdroid_buildcfg_include_dir"), {
+-        any: ["-DHAS_BDROID_BUILDCFG"],
+-        default: ["-DHAS_NO_BDROID_BUILDCFG"],
+-    }) + select(soong_config_variable("brcm_libbt", "use_bluetooth_bcm4343"), {
+-        true: ["-DUSE_BLUETOOTH_BCM4343"],
+-        default: [],
+-    }),
++        "-DHAS_BDROID_BUILDCFG",
++    ],
+     include_dirs: [
+         "packages/modules/Bluetooth/system",
+         "packages/modules/Bluetooth/system/device/include",
+         "packages/modules/Bluetooth/system/hci/include",
+         "packages/modules/Bluetooth/system/include",
+-    ] + select(soong_config_variable("brcm_libbt", "bdroid_buildcfg_include_dir"), {
+-        any @ include_dir: [include_dir],
+-        default: [],
+-    }),
++        "device/xiaomi/mocha/bluetooth",
++    ],
+     local_include_dirs: ["include"],
+     generated_headers: ["gen-libbt-vnd_buildcfg.h"],
+     header_libs: ["libutils_headers"],
+@@ -57,10 +55,6 @@ cc_library_shared {
+         "libcutils",
+         "liblog",
+     ],
+-    static_libs: select(soong_config_variable("brcm_libbt", "have_a2dp_offload"), {
+-        true: ["libbt-brcm_a2dp"],
+-        default: [],
+-    }),
+     srcs: [
+         "src/bt_vendor_brcm.c",
+         "src/conf.c",

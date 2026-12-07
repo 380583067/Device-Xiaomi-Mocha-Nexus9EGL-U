@@ -1,0 +1,28 @@
+From: mocha <build@local>
+Subject: [PATCH] bluetooth: drop HCI writes when the vendor library failed to load
+
+Initialize() returns false when libbt-vendor.so cannot be opened, but the HCI
+layer keeps pushing writes. lib_interface_ is NULL then and the wake-up path
+dereferences it, so the whole HAL process SIGSEGVs instead of reporting the
+failure. Bail out early.
+---
+diff --git a/bluetooth/1.0/default/vendor_interface.cc b/bluetooth/1.0/default/vendor_interface.cc
+index 1d15dd6..1682fde 100644
+--- a/bluetooth/1.0/default/vendor_interface.cc
++++ b/bluetooth/1.0/default/vendor_interface.cc
+@@ -317,6 +317,15 @@ size_t VendorInterface::Send(uint8_t type, const uint8_t* data, size_t length) {
+   std::unique_lock<std::mutex> lock(wakeup_mutex_);
+   recent_activity_flag = true;
+ 
++  // [mocha 2026-12-07] Initialize() returns false when libbt-vendor.so cannot
++  // be loaded, but the HCI layer still pushes writes afterwards. lib_interface_
++  // is NULL in that case and the wake-up path below dereferences it, so the
++  // whole HAL process SIGSEGVs. Drop the write instead of crashing.
++  if (lib_interface_ == nullptr || hci_ == nullptr) {
++    ALOGE("%s: vendor interface unavailable, dropping %zu bytes", __func__, length);
++    return 0;
++  }
++
+   if (lpm_wake_deasserted == true) {
+     // Restart the timer.
+     fd_watcher_.ConfigureTimeout(std::chrono::milliseconds(lpm_timeout_ms),
