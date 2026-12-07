@@ -1,0 +1,119 @@
+From: mocha <build@local>
+Subject: [PATCH] libbt: add shared-transport char device mode for BCM4354
+
+The BT HAL opens /dev/brcm_bt_drv, the kernel Broadcom shared transport
+char device. open() already registers PROTO_SH_BT and brcm-uim-sysfs downloads
+the patchram through the kernel ldisc. Running termios/TIOCSETD and the H4
+firmware download on top of that deadlocks the HCI init for 60s and crashes
+the gd stack. Skip all tty-specific setup and the duplicate patchram download
+when the port is the shared transport char device, matching the working
+Android 15 setup.
+---
+diff --git a/src/hardware.c b/src/hardware.c
+index 248f99b..7e83643 100644
+--- a/src/hardware.c
++++ b/src/hardware.c
+@@ -194,6 +194,13 @@ extern uint8_t vnd_local_bd_addr[BD_ADDR_LEN];
+ static char fw_patchfile_path[256] = FW_PATCHFILE_LOCATION;
+ static char fw_patchfile_name[128] = { 0 };
+ static char fw_prepatch_name[384] = FW_PRE_PATCH;
++
++/* [FM/BT coexistence fix 2026-11-26] Set by userial_vendor.c when it opened
++ * /dev/brcm_bt_drv (the kernel Broadcom Shared Transport char device). The
++ * patchram has then already been downloaded by uim + the kernel ldisc and this
++ * library must skip its firmware download and baud switching. */
++extern int vnd_userial_char_mode;
++
+ #if (VENDOR_LIB_RUNTIME_TUNING_ENABLED == TRUE)
+ static int fw_patch_settlement_delay = -1;
+ #endif
+@@ -824,6 +831,17 @@ void hw_config_cback(void *p_mem)
+ 
+                 BTHWDBG("Chipset %s", hw_cfg_cb.local_chip_name);
+ 
++                /* [FM/BT coexistence fix 2026-11-26] In shared transport char
++                 * device mode the kernel has already downloaded the patchram;
++                 * go straight to the BD address setup. */
++                if (vnd_userial_char_mode)
++                {
++                    ALOGI("shared transport char device: patchram already "
++                          "downloaded by kernel, skip fw download");
++                    is_proceeding = hw_config_set_bdaddr(p_buf);
++                    break;
++                }
++
+                 if ((status = hw_config_findpatch(p_name)) == TRUE)
+                 {
+                     if ((hw_cfg_cb.fw_fd = open(p_name, O_RDONLY)) == -1)
+diff --git a/src/userial_vendor.c b/src/userial_vendor.c
+index b4d2308..012571f 100644
+--- a/src/userial_vendor.c
++++ b/src/userial_vendor.c
+@@ -72,6 +72,19 @@ typedef struct
+ static vnd_userial_cb_t vnd_userial;
+ static int vnd_userial_force_2stopbits = UART_FORCE_TWO_STOPBITS;
+ 
++/* [FM/BT coexistence fix 2026-11-26] The mocha BT stack no longer hogs
++ * /dev/ttyTHS2 directly. UartPort now points at the kernel's shared transport
++ * (Broadcom Shared Transport) char device /dev/brcm_bt_drv: open() makes the
++ * kernel register PROTO_SH_BT on brcm_sh_ldisc automatically, uim
++ * (brcm-uim-sysfs) owns the UART setup and line discipline install, and the
++ * kernel downloads the patchram. FM (fmdrv, PROTO_SH_FM) and BT can therefore
++ * register on the same UART at the same time and FM no longer fails with
++ * -EAGAIN when BT is on.
++ * In char device mode every termios / TIOCSETD / BT_WAKE ioctl is inapplicable
++ * and is skipped entirely. */
++#define BRCM_BT_DRV_NAME "brcm_bt_drv"
++int vnd_userial_char_mode = FALSE;   /* also read by hardware.c (skip fw dl) */
++
+ /*****************************************************************************
+ **   Helper Functions
+ *****************************************************************************/
+@@ -140,6 +153,14 @@ void userial_ioctl_init_bt_wake(int fd)
+ {
+     uint32_t bt_wake_state;
+ 
++    /* [FM/BT coexistence fix 2026-11-26] In char device mode the line
++     * discipline must not (and cannot) be attached: open() on
++     * /dev/brcm_bt_drv has already registered PROTO_SH_BT in the kernel, and
++     * TIOCSETD on a non-tty only returns ENOTTY. BT_WAKE is likewise handled
++     * by the kernel ldisc. */
++    if (vnd_userial_char_mode)
++        return;
++
+ #if (BT_WAKE_USERIAL_LDISC==TRUE)
+     int ldisc = N_BRCM_HCI; /* brcm sleep mode support line discipline */
+ 
+@@ -249,6 +270,20 @@ int userial_vendor_open(tUSERIAL_CFG *p_cfg)
+         return -1;
+     }
+ 
++    /* [FM/BT coexistence fix 2026-11-26] /dev/brcm_bt_drv is the kernel shared
++     * transport char device: baud rate and flow control are handled by uim +
++     * the kernel ldisc, termios operations on a non-tty are meaningless (and
++     * fail silently), so skip them. */
++    if (strstr(vnd_userial.port_name, BRCM_BT_DRV_NAME) != NULL)
++    {
++        vnd_userial_char_mode = TRUE;
++        ALOGI("userial vendor open: brcm shared-transport char device mode, "
++              "skip termios/ldisc setup");
++        return vnd_userial.fd;
++    }
++
++    vnd_userial_char_mode = FALSE;
++
+     tcflush(vnd_userial.fd, TCIOFLUSH);
+ 
+     tcgetattr(vnd_userial.fd, &vnd_userial.termios);
+@@ -318,6 +353,11 @@ void userial_vendor_set_baud(uint8_t userial_baud)
+ {
+     uint32_t tcio_baud;
+ 
++    /* [FM/BT coexistence fix 2026-11-26] In char device mode the baud rate is
++     * controlled by uim/the kernel, ignore every baud change from hw. */
++    if (vnd_userial_char_mode)
++        return;
++
+     userial_to_tcio_baud(userial_baud, &tcio_baud);
+ 
+     cfsetospeed(&vnd_userial.termios, tcio_baud);
