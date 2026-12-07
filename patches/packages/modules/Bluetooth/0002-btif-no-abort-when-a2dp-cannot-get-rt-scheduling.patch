@@ -1,0 +1,38 @@
+From: mocha <build@local>
+Subject: [PATCH] btif: do not abort when A2DP source cannot get real-time scheduling
+
+The 3.10 kernel/sepolicy never grants SCHED_FIFO to the bluetooth process.
+Both btif_a2dp_source_init() and btif_a2dp_source_startup_delayed() abort the
+whole com.android.bluetooth process on that failure, causing a crash-loop a few
+seconds after boot. Degrade both fatal() calls to error() like the main thread
+already does; only A2DP audio jitter is affected.
+---
+diff --git a/system/btif/src/btif_a2dp_source.cc b/system/btif/src/btif_a2dp_source.cc
+index ae00fa4..533f4b6 100644
+--- a/system/btif/src/btif_a2dp_source.cc
++++ b/system/btif/src/btif_a2dp_source.cc
+@@ -335,7 +335,11 @@ bool btif_a2dp_source_init(void) {
+   if (com_android_bluetooth_flags_a2dp_source_null_fixed_queue()) {
+     if (!btif_a2dp_source_thread.EnableRealTimeScheduling()) {
+ #if defined(__ANDROID__)
+-      log::fatal("unable to enable real time scheduling");
++      // [mocha 2026-12-07] The 3.10 kernel/sepolicy never grants SCHED_FIFO to
++      // the bluetooth process. abort() here crash-loops com.android.bluetooth
++      // right after the stack comes up. Degrade to an error; only A2DP jitter
++      // is affected, the profile itself keeps working.
++      log::error("unable to enable real time scheduling");
+ #endif
+     }
+   }
+@@ -457,7 +461,10 @@ static void btif_a2dp_source_startup_delayed() {
+ 
+   if (!btif_a2dp_source_thread.EnableRealTimeScheduling()) {
+ #if defined(__ANDROID__)
+-    log::fatal("unable to enable real time scheduling");
++    // [mocha 2026-12-07] Same as btif_a2dp_source_init(): SCHED_FIFO is not
++    // available on this kernel, so aborting here kills the whole BT stack a
++    // few seconds after boot. Degrade to an error.
++    log::error("unable to enable real time scheduling");
+ #endif
+   }
+   if (!bluetooth::audio::a2dp::init(get_main_thread(), &a2dp_stream_callbacks,
