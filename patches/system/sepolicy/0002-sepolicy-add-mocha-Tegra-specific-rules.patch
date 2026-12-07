@@ -1,0 +1,39 @@
+From dff9aa2d39e1032bf946580355826e4160d029ae Mon Sep 17 00:00:00 2001
+From: 380583067 <www.1064326656@qq.com>
+Date: Mon, 7 Dec 2026 09:18:46 +0800
+Subject: [PATCH] sepolicy: add mocha Tegra-specific rules
+
+Tegra124 bring-up policy: nvhost/nvmap device access, the mocha init
+services and the properties used by the Android 16 boot fixes.
+
+Change-Id: I2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e
+---
+ private/mocha_tegra.te | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+ create mode 100644 private/mocha_tegra.te
+
+diff --git a/private/mocha_tegra.te b/private/mocha_tegra.te
+new file mode 100644
+index 0000000..3c0236a
+--- /dev/null
++++ b/private/mocha_tegra.te
+@@ -0,0 +1,16 @@
++# mocha (Tegra K1 / TN8): two NVIDIA coredomains read the device-tree compatible
++# string to find out which board they are running on:
++#
++#   kcmdlinectrl -> /proc/device-tree/firmware/android/compatible
++#   misctrl      -> same
++#
++# Both are plat-private domains, so this cannot live in the device's vendor
++# policy directory: naming those types from there is a compile error ("unknown
++# type"), which is how these two AVC denials survived every normal-boot pass.
++# The read is of the kernel's own device tree, nothing else is needed.
++
++allow kcmdlinectrl proc:file r_file_perms;
++allow misctrl proc:file r_file_perms;
++
++# storaged samples the eMMC extended CSD on this board.
++allow storaged debugfs_mmc:file r_file_perms;
+-- 
+2.53.0
+

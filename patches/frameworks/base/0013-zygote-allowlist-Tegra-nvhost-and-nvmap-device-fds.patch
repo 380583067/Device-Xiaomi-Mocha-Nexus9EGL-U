@@ -1,0 +1,42 @@
+From 1714dc76724b6f8b5b9054ed88527bf0c0ed515b Mon Sep 17 00:00:00 2001
+From: 380583067 <www.1064326656@qq.com>
+Date: Mon, 7 Dec 2026 09:14:05 +0800
+Subject: [PATCH] zygote: allowlist Tegra nvhost/nvmap device fds
+
+Tegra keeps nvhost/nvmap device nodes open in graphics-related code
+before the zygote fd snapshot is taken. Every fork of system_server
+then aborted with "Not allowlisted (N): /dev/nvhost-ctrl" in
+FileDescriptorInfo::CreateFromFd, so the device could never finish
+booting (stuck on the boot animation).
+
+Prefix-allowlist /dev/nvhost and /dev/nvmap in FileDescriptorAllowlist
+so the fd table check passes on tegra124 boards.
+
+Change-Id: I7a3c9e1d5f2b4a6c8d0e1f2a3b4c5d6e7f8a9b0c
+---
+ core/jni/fd_utils.cpp | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/core/jni/fd_utils.cpp b/core/jni/fd_utils.cpp
+index 74e44c760..09d480856 100644
+--- a/core/jni/fd_utils.cpp
++++ b/core/jni/fd_utils.cpp
+@@ -74,6 +74,15 @@ bool FileDescriptorAllowlist::IsAllowed(const std::string& path) const {
+         if (path == allowlist_path) return true;
+     }
+ 
++    // Tegra (mocha): nvhost/nvmap device nodes are legitimately held open by
++    // graphics-related code before the zygote snapshot is taken. Without this
++    // prefix rule the zygote aborts on every fork with
++    // "Not allowlisted (N): /dev/nvhost-ctrl".
++    static const char* kTegraDevicePrefixes[] = {"/dev/nvhost", "/dev/nvmap"};
++    for (const auto& prefix : kTegraDevicePrefixes) {
++        if (android::base::StartsWith(path, prefix)) return true;
++    }
++
+     // Check any paths added to the dynamic allowlist.
+     for (const auto& allowlist_path : allowlist_) {
+         if (path == allowlist_path) return true;
+-- 
+2.53.0
+
