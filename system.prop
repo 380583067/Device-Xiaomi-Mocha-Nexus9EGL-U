@@ -83,6 +83,14 @@ ro.sf.use_hwc_vsync=1
 # the manual "service call SurfaceFlinger 1008 i32 1" workaround, but
 # effective from the very first frame).
 persist.sf.force_gpu_composition=true
+
+# [mocha 2026-12-07] This is a 2014 Tegra K1 board. The Bluetooth patchram
+# download over the shared Broadcom UART needs 3.4 s on a quiet boot, which is
+# already past the gd stack's 3 s default start timeout (stack.cc
+# get_gd_stack_timeout_ms), so com.android.bluetooth aborted before the firmware
+# finished and the adapter never came up. Android's own escape hatch for slow
+# hardware is ro.hw_timeout_multiplier: every framework timeout is scaled by it.
+ro.hw_timeout_multiplier=3
 # [2026-11-30] Skia binds every AHardwareBuffer layer to GL_TEXTURE_EXTERNAL_OES
 # and Ganesh cannot sample an external texture, so SurfaceFlinger skipped every
 # layer and the panel stayed black even though boot completed. With this switch
