@@ -6,7 +6,17 @@
 # lockscreen as garbage. gralloc reads these switches from persist.*
 # properties, which build.prop cannot set (property_service skips the
 # persist. prefix when loading build.prop files) — they must be set at
-# runtime after /data is mounted, hence late-start.
+# runtime. They have to be in place BEFORE the passthrough HAL loads
+# gralloc.nvgpu.so: composer starts in class hal, earlier than late-start,
+# so a late-start-only setprop left the library caching "compression on"
+# and it kept calling NvGrDecompressBuffer every ~30s until it segfaulted,
+# killing Codec2 clients and interrupting media playback. Set them in
+# early-init and repeat in late-start as a persistence fallback.
+
+on early-init
+    setprop persist.tegra.compression 0
+    setprop persist.tegra.decompression disabled
+    setprop persist.tegra.compositor glcomposer
 
 on late-start
     setprop persist.tegra.compression 0
