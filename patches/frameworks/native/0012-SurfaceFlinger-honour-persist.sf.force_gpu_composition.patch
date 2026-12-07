@@ -1,0 +1,35 @@
+From 9e58a1f80aaf619da881bf8f09e36a3e0559b772 Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Mon, 7 Dec 2026 21:58:00 +0800
+Subject: [PATCH] SurfaceFlinger: honour persist.sf.force_gpu_composition on A16
+
+Android 14/15 used this property to force client (GPU) composition and dodge
+a use-after-free in the Tegra composer blob: NvGrDecompressBuffer SIGSEGVs
+whenever HWC sees application buffers, killing composer and its Codec2
+clients, interrupting playback and looping the boot animation. A16 dropped
+the property reader, so the value in system.prop was ignored. Restore it.
+
+Change-Id: Ic7a94eeea1295c480915e99798b832d669ee27cc
+---
+diff --git a/services/surfaceflinger/SurfaceFlinger.cpp b/services/surfaceflinger/SurfaceFlinger.cpp
+index 0ab1a9b..5f7881b 100644
+--- a/services/surfaceflinger/SurfaceFlinger.cpp
++++ b/services/surfaceflinger/SurfaceFlinger.cpp
+@@ -942,6 +942,17 @@ void SurfaceFlinger::init() FTL_FAKE_GUARD(kMainThreadContext) {
+     SFTRACE_CALL();
+     ALOGI("SurfaceFlinger's main thread ready to run. "
+           "Initializing graphics H/W...");
++    // [mocha 2026-12-07] The Tegra composer blob dies inside
++    // NvGrDecompressBuffer whenever it has to look at application buffers
++    // (known use-after-free). Every composer crash takes SurfaceFlinger and
++    // mediaserver/Codec2 clients with it, which interrupts media playback and
++    // restarts the boot animation forever. Force GPU (client) composition for
++    // the whole session, as persist.sf.force_gpu_composition did on Android
++    // 14/15. A16 dropped the reader, so restore it here.
++    mDebugDisableHWC = property_get_bool("persist.sf.force_gpu_composition", false);
++    if (mDebugDisableHWC) {
++        ALOGI("Forcing client (GPU) composition for every frame");
++    }
+     addTransactionReadyFilters();
+     mTransactionHandler.setTransactionBarrierTtl(std::chrono::seconds(5));
+     Mutex::Autolock lock(mStateLock);
