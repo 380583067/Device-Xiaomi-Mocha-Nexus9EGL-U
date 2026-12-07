@@ -6,3 +6,11 @@ ro.charger.enable_suspend=true
 # ro.hw_timeout_multiplier=3 is still only 9 s, so StartEverything aborted.
 # Non-ro properties are only loaded from product/build.prop on Android 16.
 bluetooth.gd.start_timeout=20000
+
+# [mocha 2026-12-07] Only 2 GB RAM on this board. Android 16 defaults are for
+# 4 GB+ devices and kswapd spent most of its time reclaiming once WiFi started
+# additional services. Use the platform's low-RAM profile and smaller Dalvik
+# heaps so the UI stays responsive with WiFi enabled.
+ro.config.low_ram=true
+dalvik.vm.heapgrowthlimit=128m
+dalvik.vm.heapsize=384m
