@@ -1,172 +1,215 @@
-From b09b09bf6db6bb639259631fcf0d98c21ec86db8 Mon Sep 17 00:00:00 2001
-From: Gabriel Biren <gbiren@google.com>
-Date: Wed, 3 Apr 2024 21:00:51 +0000
-Subject: [PATCH] Revert "Remove HIDL implementation for the WiFi"
+From: mocha <build@local>
+Subject: [PATCH] wifi: restore the HIDL implementation and never call the vendor thermal path
 
-This reverts commit 7b65166e336e7832a80a32e96d4a205fa47011d8.
+Android 16 removed the HIDL WiFi implementation (wifi/1.6/default) that the
+legacy vendor service on this board still provides, so restore it. On top of
+that, stop calling the vendor wifi_set_thermal_mitigation_mode: the vendor
+libwifi-hal here is a broadcom bcmdhd build loaded on a Marvell sd8897 board
+and it faults when this knob is used, which makes WifiService disable WiFi.
 ---
- wifi/1.6/default/Android.bp                   |  242 ++
- wifi/1.6/default/THREADING.README             |   35 +
- .../android.hardware.wifi@1.0-service-lazy.rc |   14 +
- .../android.hardware.wifi@1.0-service.rc      |   12 +
- .../android.hardware.wifi@1.0-service.xml     |   11 +
- .../default/hal_legacy/AudioHardwareBase.h    |   66 +
- .../hal_legacy/AudioHardwareInterface.h       |  296 ++
- .../default/hal_legacy/AudioPolicyInterface.h |  249 ++
- .../hal_legacy/AudioPolicyManagerBase.h       |  567 ++++
- .../default/hal_legacy/AudioSystemLegacy.h    |  358 ++
- wifi/1.6/default/hal_legacy/IMountService.h   |   65 +
- .../default/hal_legacy/audio_policy_conf.h    |   54 +
- wifi/1.6/default/hal_legacy/gscan.h           |  427 +++
- .../1.6/default/hal_legacy/link_layer_stats.h |  285 ++
- wifi/1.6/default/hal_legacy/power.h           |   40 +
- wifi/1.6/default/hal_legacy/roam.h            |   57 +
- wifi/1.6/default/hal_legacy/rtt.h             |  314 ++
- wifi/1.6/default/hal_legacy/tdls.h            |   84 +
- wifi/1.6/default/hal_legacy/uevent.h          |   35 +
- .../hal_legacy/wifi_cached_scan_results.h     |   92 +
- wifi/1.6/default/hal_legacy/wifi_config.h     |   44 +
- wifi/1.6/default/hal_legacy/wifi_hal.h        | 1020 ++++++
- wifi/1.6/default/hal_legacy/wifi_logger.h     |  650 ++++
- wifi/1.6/default/hal_legacy/wifi_nan.h        | 2726 +++++++++++++++
- wifi/1.6/default/hal_legacy/wifi_offload.h    |   30 +
- wifi/1.6/default/hal_legacy/wifi_twt.h        |  156 +
- wifi/1.6/default/hidl_callback_util.h         |  122 +
- wifi/1.6/default/hidl_return_util.h           |  118 +
- wifi/1.6/default/hidl_struct_util.cpp         | 3007 +++++++++++++++++
- wifi/1.6/default/hidl_struct_util.h           |  204 ++
- wifi/1.6/default/hidl_sync_util.cpp           |   39 +
- wifi/1.6/default/hidl_sync_util.h             |   37 +
- wifi/1.6/default/ringbuffer.cpp               |   64 +
- wifi/1.6/default/ringbuffer.h                 |   62 +
- wifi/1.6/default/service.cpp                  |   71 +
- .../tests/hidl_struct_util_unit_tests.cpp     |  486 +++
- wifi/1.6/default/tests/main.cpp               |   28 +
- .../1.6/default/tests/mock_interface_tool.cpp |   29 +
- wifi/1.6/default/tests/mock_interface_tool.h  |   42 +
- .../default/tests/mock_wifi_feature_flags.cpp |   35 +
- .../default/tests/mock_wifi_feature_flags.h   |   47 +
- .../default/tests/mock_wifi_iface_util.cpp    |   39 +
- wifi/1.6/default/tests/mock_wifi_iface_util.h |   50 +
- .../default/tests/mock_wifi_legacy_hal.cpp    |   39 +
- wifi/1.6/default/tests/mock_wifi_legacy_hal.h |   71 +
- .../tests/mock_wifi_mode_controller.cpp       |   37 +
- .../default/tests/mock_wifi_mode_controller.h |   46 +
- .../default/tests/ringbuffer_unit_tests.cpp   |   97 +
- wifi/1.6/default/tests/runtests.sh            |   26 +
- .../default/tests/wifi_chip_unit_tests.cpp    |  864 +++++
- .../tests/wifi_iface_util_unit_tests.cpp      |   96 +
- .../tests/wifi_nan_iface_unit_tests.cpp       |  138 +
- wifi/1.6/default/wifi.cpp                     |  294 ++
- wifi/1.6/default/wifi.h                       |  105 +
- wifi/1.6/default/wifi_ap_iface.cpp            |  204 ++
- wifi/1.6/default/wifi_ap_iface.h              |   89 +
- wifi/1.6/default/wifi_chip.cpp                | 2062 +++++++++++
- wifi/1.6/default/wifi_chip.h                  |  317 ++
- wifi/1.6/default/wifi_feature_flags.cpp       |  247 ++
- wifi/1.6/default/wifi_feature_flags.h         |   58 +
- wifi/1.6/default/wifi_iface_util.cpp          |  176 +
- wifi/1.6/default/wifi_iface_util.h            |   87 +
- wifi/1.6/default/wifi_legacy_hal.cpp          | 1654 +++++++++
- wifi/1.6/default/wifi_legacy_hal.h            |  739 ++++
- wifi/1.6/default/wifi_legacy_hal_factory.cpp  |  254 ++
- wifi/1.6/default/wifi_legacy_hal_factory.h    |   66 +
- wifi/1.6/default/wifi_legacy_hal_stubs.cpp    |  178 +
- wifi/1.6/default/wifi_legacy_hal_stubs.h      |   37 +
- wifi/1.6/default/wifi_mode_controller.cpp     |   89 +
- wifi/1.6/default/wifi_mode_controller.h       |   63 +
- wifi/1.6/default/wifi_nan_iface.cpp           | 1018 ++++++
- wifi/1.6/default/wifi_nan_iface.h             |  208 ++
- wifi/1.6/default/wifi_p2p_iface.cpp           |   69 +
- wifi/1.6/default/wifi_p2p_iface.h             |   66 +
- wifi/1.6/default/wifi_rtt_controller.cpp      |  377 +++
- wifi/1.6/default/wifi_rtt_controller.h        |  138 +
- wifi/1.6/default/wifi_sta_iface.cpp           |  592 ++++
- wifi/1.6/default/wifi_sta_iface.h             |  157 +
- wifi/1.6/default/wifi_status_util.cpp         |  106 +
- wifi/1.6/default/wifi_status_util.h           |   44 +
- 80 files changed, 23317 insertions(+)
- create mode 100644 wifi/1.6/default/Android.bp
- create mode 100644 wifi/1.6/default/THREADING.README
- create mode 100644 wifi/1.6/default/android.hardware.wifi@1.0-service-lazy.rc
- create mode 100644 wifi/1.6/default/android.hardware.wifi@1.0-service.rc
- create mode 100644 wifi/1.6/default/android.hardware.wifi@1.0-service.xml
- create mode 100644 wifi/1.6/default/hal_legacy/AudioHardwareBase.h
- create mode 100644 wifi/1.6/default/hal_legacy/AudioHardwareInterface.h
- create mode 100644 wifi/1.6/default/hal_legacy/AudioPolicyInterface.h
- create mode 100644 wifi/1.6/default/hal_legacy/AudioPolicyManagerBase.h
- create mode 100644 wifi/1.6/default/hal_legacy/AudioSystemLegacy.h
- create mode 100644 wifi/1.6/default/hal_legacy/IMountService.h
- create mode 100644 wifi/1.6/default/hal_legacy/audio_policy_conf.h
- create mode 100644 wifi/1.6/default/hal_legacy/gscan.h
- create mode 100644 wifi/1.6/default/hal_legacy/link_layer_stats.h
- create mode 100644 wifi/1.6/default/hal_legacy/power.h
- create mode 100644 wifi/1.6/default/hal_legacy/roam.h
- create mode 100644 wifi/1.6/default/hal_legacy/rtt.h
- create mode 100644 wifi/1.6/default/hal_legacy/tdls.h
- create mode 100644 wifi/1.6/default/hal_legacy/uevent.h
- create mode 100644 wifi/1.6/default/hal_legacy/wifi_cached_scan_results.h
- create mode 100644 wifi/1.6/default/hal_legacy/wifi_config.h
- create mode 100644 wifi/1.6/default/hal_legacy/wifi_hal.h
- create mode 100644 wifi/1.6/default/hal_legacy/wifi_logger.h
- create mode 100644 wifi/1.6/default/hal_legacy/wifi_nan.h
- create mode 100644 wifi/1.6/default/hal_legacy/wifi_offload.h
- create mode 100644 wifi/1.6/default/hal_legacy/wifi_twt.h
- create mode 100644 wifi/1.6/default/hidl_callback_util.h
- create mode 100644 wifi/1.6/default/hidl_return_util.h
- create mode 100644 wifi/1.6/default/hidl_struct_util.cpp
- create mode 100644 wifi/1.6/default/hidl_struct_util.h
- create mode 100644 wifi/1.6/default/hidl_sync_util.cpp
- create mode 100644 wifi/1.6/default/hidl_sync_util.h
- create mode 100644 wifi/1.6/default/ringbuffer.cpp
- create mode 100644 wifi/1.6/default/ringbuffer.h
- create mode 100644 wifi/1.6/default/service.cpp
- create mode 100644 wifi/1.6/default/tests/hidl_struct_util_unit_tests.cpp
- create mode 100644 wifi/1.6/default/tests/main.cpp
- create mode 100644 wifi/1.6/default/tests/mock_interface_tool.cpp
- create mode 100644 wifi/1.6/default/tests/mock_interface_tool.h
- create mode 100644 wifi/1.6/default/tests/mock_wifi_feature_flags.cpp
- create mode 100644 wifi/1.6/default/tests/mock_wifi_feature_flags.h
- create mode 100644 wifi/1.6/default/tests/mock_wifi_iface_util.cpp
- create mode 100644 wifi/1.6/default/tests/mock_wifi_iface_util.h
- create mode 100644 wifi/1.6/default/tests/mock_wifi_legacy_hal.cpp
- create mode 100644 wifi/1.6/default/tests/mock_wifi_legacy_hal.h
- create mode 100644 wifi/1.6/default/tests/mock_wifi_mode_controller.cpp
- create mode 100644 wifi/1.6/default/tests/mock_wifi_mode_controller.h
- create mode 100644 wifi/1.6/default/tests/ringbuffer_unit_tests.cpp
- create mode 100755 wifi/1.6/default/tests/runtests.sh
- create mode 100644 wifi/1.6/default/tests/wifi_chip_unit_tests.cpp
- create mode 100644 wifi/1.6/default/tests/wifi_iface_util_unit_tests.cpp
- create mode 100644 wifi/1.6/default/tests/wifi_nan_iface_unit_tests.cpp
- create mode 100644 wifi/1.6/default/wifi.cpp
- create mode 100644 wifi/1.6/default/wifi.h
- create mode 100644 wifi/1.6/default/wifi_ap_iface.cpp
- create mode 100644 wifi/1.6/default/wifi_ap_iface.h
- create mode 100644 wifi/1.6/default/wifi_chip.cpp
- create mode 100644 wifi/1.6/default/wifi_chip.h
- create mode 100644 wifi/1.6/default/wifi_feature_flags.cpp
- create mode 100644 wifi/1.6/default/wifi_feature_flags.h
- create mode 100644 wifi/1.6/default/wifi_iface_util.cpp
- create mode 100644 wifi/1.6/default/wifi_iface_util.h
- create mode 100644 wifi/1.6/default/wifi_legacy_hal.cpp
- create mode 100644 wifi/1.6/default/wifi_legacy_hal.h
- create mode 100644 wifi/1.6/default/wifi_legacy_hal_factory.cpp
- create mode 100644 wifi/1.6/default/wifi_legacy_hal_factory.h
- create mode 100644 wifi/1.6/default/wifi_legacy_hal_stubs.cpp
- create mode 100644 wifi/1.6/default/wifi_legacy_hal_stubs.h
- create mode 100644 wifi/1.6/default/wifi_mode_controller.cpp
- create mode 100644 wifi/1.6/default/wifi_mode_controller.h
- create mode 100644 wifi/1.6/default/wifi_nan_iface.cpp
- create mode 100644 wifi/1.6/default/wifi_nan_iface.h
- create mode 100644 wifi/1.6/default/wifi_p2p_iface.cpp
- create mode 100644 wifi/1.6/default/wifi_p2p_iface.h
- create mode 100644 wifi/1.6/default/wifi_rtt_controller.cpp
- create mode 100644 wifi/1.6/default/wifi_rtt_controller.h
- create mode 100644 wifi/1.6/default/wifi_sta_iface.cpp
- create mode 100644 wifi/1.6/default/wifi_sta_iface.h
- create mode 100644 wifi/1.6/default/wifi_status_util.cpp
- create mode 100644 wifi/1.6/default/wifi_status_util.h
-
+diff --git a/bluetooth/audio/2.0/default/A2dpSoftwareAudioProvider.cpp b/bluetooth/audio/2.0/default/A2dpSoftwareAudioProvider.cpp
+index 0c0b85f..3347cd1 100644
+--- a/bluetooth/audio/2.0/default/A2dpSoftwareAudioProvider.cpp
++++ b/bluetooth/audio/2.0/default/A2dpSoftwareAudioProvider.cpp
+@@ -41,7 +41,16 @@ static constexpr uint32_t kRtpFrameSize = kPcmFrameSize * kPcmFrameCount;
+ // PCM counts, here we just choose a greater number
+ static constexpr uint32_t kRtpFrameCount = 10;
+ static constexpr uint32_t kBufferSize = kRtpFrameSize * kRtpFrameCount;
+-static constexpr uint32_t kBufferCount = 2;  // double buffer
++// [mocha 2026-12-02] Double buffering here means 7680 bytes, i.e. 20 ms of
++// PCM at 48 kHz. That is the entire slack between AudioFlinger filling this
++// queue and the stack draining it: measured on this board, the A2DP output
++// thread sees jitter up to 120 ms (no RT scheduling on a 3.10 kernel, four
++// Cortex-A15 cores), so the queue is empty most of the time. Symptoms: the
++// stack logs "UNDERFLOW: ONLY READ 0 BYTES OUT OF 436", AudioFlinger removes
++// the track with "BUFFER TIMEOUT", and background playback stutters or stops.
++// Eight buffers give 80 ms of slack, which absorbs the scheduling spikes
++// without adding noticeable latency to a link that already buffers ~150 ms.
++static constexpr uint32_t kBufferCount = 8;
+ static constexpr uint32_t kDataMqSize = kBufferSize * kBufferCount;
+ 
+ A2dpSoftwareAudioProvider::A2dpSoftwareAudioProvider()
+diff --git a/bluetooth/audio/2.1/default/BluetoothAudioProvider.cpp b/bluetooth/audio/2.1/default/BluetoothAudioProvider.cpp
+index 38889ae..7fcf532 100644
+--- a/bluetooth/audio/2.1/default/BluetoothAudioProvider.cpp
++++ b/bluetooth/audio/2.1/default/BluetoothAudioProvider.cpp
+@@ -19,6 +19,12 @@
+ #include "BluetoothAudioProvider.h"
+ 
+ #include <android-base/logging.h>
++#include <android-base/properties.h>
++
++#include <chrono>
++#include <fstream>
++#include <mutex>
++#include <thread>
+ 
+ #include "BluetoothAudioSessionReport_2_1.h"
+ #include "BluetoothAudioSupportedCodecsDB_2_1.h"
+@@ -37,11 +43,132 @@ using ::android::hardware::Void;
+ 
+ using DataMQ = MessageQueue<uint8_t, kSynchronizedReadWrite>;
+ 
++/*
++ * mocha: keep the SoC out of suspend for the whole A2DP stream.
++ *
++ * Every LP0 suspend attempt during playback is aborted within tens of
++ * milliseconds by the Bluetooth chip's host_wake line (UART traffic keeps
++ * arriving), but each suspend/resume cycle stalls the audio pipeline, so music
++ * played with the screen off stuttered or stopped entirely.
++ *
++ * The lock follows the *session*, not the control-path events: this stack only
++ * sends streamStarted once and then nothing while audio flows, so any timer
++ * that expires during steady playback drops the lock exactly when it is needed
++ * (measured: a 8 s grace window released it while music was still playing).
++ *
++ *   streamStarted(SUCCESS)  -> hold, no timeout
++ *   streamSuspended         -> keep holding, release after kSuspendGraceMs if
++ *                              playback does not resume (user paused the music)
++ *   endSession / peer death -> release immediately
++ *   held longer than kMaxHoldMs (stack died without endSession) -> release
++ *
++ * Equivalent to the bluedroid_pm wake management the stock vendor stack did in
++ * the kernel, and mirrored by an init-side holder driven by
++ * sys.mocha.bt_audio_streaming (see device/xiaomi/mocha/initfiles/init.t124.rc),
++ * so a HAL restart cannot drop the lock mid-stream.
++ */
++namespace {
++
++constexpr int kSuspendGraceMs = 60000;      // paused: give the stack a minute
++constexpr int kMaxHoldMs = 3 * 60 * 60 * 1000;  // stuck session safety valve
++
++void write_wake_lock(bool acquire) {
++  const char* path = acquire ? "/sys/power/wake_lock" : "/sys/power/wake_unlock";
++  std::ofstream wl(path, std::ofstream::out);
++  if (wl.is_open()) {
++    wl << "bt_audio_streaming" << std::endl;
++    if (!wl.good()) {
++      LOG(WARNING) << "bt_audio_streaming: write to " << path << " failed";
++    }
++  } else {
++    LOG(WARNING) << "bt_audio_streaming: cannot open " << path;
++  }
++}
++
++class StreamingWakeLock {
++  public:
++    static StreamingWakeLock& instance() {
++      static StreamingWakeLock lock;
++      return lock;
++    }
++
++    // Control path says audio is flowing (streamStarted SUCCESS).
++    void onStreaming() {
++      std::lock_guard<std::mutex> guard(mMutex);
++      mReleaseAt = std::chrono::steady_clock::now() +
++                   std::chrono::milliseconds(kMaxHoldMs);
++      acquireLocked();
++    }
++
++    // Control path says audio paused; keep the lock for a while in case the
++    // user resumes, then let the device sleep.
++    void onPaused() {
++      std::lock_guard<std::mutex> guard(mMutex);
++      mReleaseAt = std::chrono::steady_clock::now() +
++                   std::chrono::milliseconds(kSuspendGraceMs);
++      acquireLocked();
++    }
++
++    // Session ended (or the stack died): drop the lock right away.
++    void releaseNow() {
++      std::lock_guard<std::mutex> guard(mMutex);
++      releaseLocked();
++      mReleaseAt = std::chrono::steady_clock::time_point{};
++    }
++
++  private:
++    void acquireLocked() {
++      if (!mHeld) {
++        write_wake_lock(true);
++        mHeld = true;
++        ::android::base::SetProperty("sys.mocha.bt_audio_streaming", "1");
++      }
++      if (!mWatchdogRunning) {
++        mWatchdogRunning = true;
++        std::thread(&StreamingWakeLock::watchdog, this).detach();
++      }
++    }
++
++    void releaseLocked() {
++      if (!mHeld) {
++        return;
++      }
++      write_wake_lock(false);
++      mHeld = false;
++      ::android::base::SetProperty("sys.mocha.bt_audio_streaming", "0");
++    }
++
++    void watchdog() {
++      for (;;) {
++        std::this_thread::sleep_for(std::chrono::milliseconds(500));
++        std::lock_guard<std::mutex> guard(mMutex);
++        if (!mHeld) {
++          mWatchdogRunning = false;
++          return;
++        }
++        if (std::chrono::steady_clock::now() >= mReleaseAt) {
++          LOG(INFO) << "bt_audio_streaming: hold expired, releasing";
++          releaseLocked();
++          mWatchdogRunning = false;
++          return;
++        }
++      }
++    }
++
++    std::mutex mMutex;
++    bool mHeld = false;
++    bool mWatchdogRunning = false;
++    std::chrono::steady_clock::time_point mReleaseAt{};
++};
++
++}  // namespace
++
+ void BluetoothAudioDeathRecipient::serviceDied(
+     uint64_t cookie __unused,
+     const wp<::android::hidl::base::V1_0::IBase>& who __unused) {
+   LOG(ERROR) << "BluetoothAudioDeathRecipient::" << __func__
+              << " - BluetoothAudio Service died";
++  StreamingWakeLock::instance().releaseNow();
+   provider_->endSession();
+ }
+ 
+@@ -107,6 +234,9 @@ Return<void> BluetoothAudioProvider::streamStarted(
+   if (stack_iface_) {
+     BluetoothAudioSessionReport_2_1::ReportControlStatus(session_type_, true,
+                                                          status);
++    if (status == BluetoothAudioStatus::SUCCESS) {
++      StreamingWakeLock::instance().onStreaming();
++    }
+   } else {
+     LOG(WARNING) << __func__ << " - SessionType=" << toString(session_type_)
+                  << ", status=" << toString(status) << " has NO session";
+@@ -127,6 +257,10 @@ Return<void> BluetoothAudioProvider::streamSuspended(
+   if (stack_iface_) {
+     BluetoothAudioSessionReport_2_1::ReportControlStatus(session_type_, false,
+                                                          status);
++    // Keep the lock across a pause: this stack reports SUSPEND/START around
++    // every pause, and dropping the lock here let the SoC suspend in the middle
++    // of a track. onPaused() arms a 60 s grace period instead.
++    StreamingWakeLock::instance().onPaused();
+   } else {
+     LOG(WARNING) << __func__ << " - SessionType=" << toString(session_type_)
+                  << ", status=" << toString(status) << " has NO session";
+@@ -146,6 +280,9 @@ Return<void> BluetoothAudioProvider::endSession() {
+               << " has NO session";
+   }
+ 
++  /* Make sure the streaming wakelock never outlives the session */
++  StreamingWakeLock::instance().releaseNow();
++
+   /**
+    * Clean up the audio platform as remote audio device is no
+    * longer active
 diff --git a/wifi/1.6/default/Android.bp b/wifi/1.6/default/Android.bp
 new file mode 100644
 index 0000000..6038e36
@@ -18003,10 +18046,10 @@ index 0000000..c5db5de
 +#endif  // WIFI_IFACE_UTIL_H_
 diff --git a/wifi/1.6/default/wifi_legacy_hal.cpp b/wifi/1.6/default/wifi_legacy_hal.cpp
 new file mode 100644
-index 0000000..43cb7c4
+index 0000000..7009f18
 --- /dev/null
 +++ b/wifi/1.6/default/wifi_legacy_hal.cpp
-@@ -0,0 +1,1654 @@
+@@ -0,0 +1,1660 @@
 +/*
 + * Copyright (C) 2016 The Android Open Source Project
 + *
@@ -18867,8 +18910,14 @@ index 0000000..43cb7c4
 +
 +wifi_error WifiLegacyHal::setThermalMitigationMode(wifi_thermal_mode mode,
 +                                                   uint32_t completion_window) {
-+    return global_func_table_.wifi_set_thermal_mitigation_mode(global_handle_, mode,
-+                                                               completion_window);
++    // mocha: the vendor libwifi-hal (broadcom bcmdhd) SIGSEGVs at offset 0x40
++    // when this is called from configureChip on this Marvell sd8897 board,
++    // which then makes WifiService disable wifi entirely. The thermal
++    // mitigation knob is not needed for operation, so report not-supported
++    // instead of calling into the mismatched vendor library.
++    (void)mode;
++    (void)completion_window;
++    return WIFI_ERROR_NOT_SUPPORTED;
 +}
 +
 +wifi_error WifiLegacyHal::setDscpToAccessCategoryMapping(uint32_t start, uint32_t end,
@@ -23964,3 +24013,24 @@ index 0000000..ea1c294
 +}  // namespace android
 +
 +#endif  // WIFI_STATUS_UTIL_H_
+diff --git a/wifi/aidl/default/wifi_legacy_hal.cpp b/wifi/aidl/default/wifi_legacy_hal.cpp
+index c8d6f9b..ad87f5f 100644
+--- a/wifi/aidl/default/wifi_legacy_hal.cpp
++++ b/wifi/aidl/default/wifi_legacy_hal.cpp
+@@ -1128,8 +1128,14 @@ wifi_error WifiLegacyHal::setLatencyMode(const std::string& iface_name, wifi_lat
+ 
+ wifi_error WifiLegacyHal::setThermalMitigationMode(wifi_thermal_mode mode,
+                                                    uint32_t completion_window) {
+-    return global_func_table_.wifi_set_thermal_mitigation_mode(global_handle_, mode,
+-                                                               completion_window);
++    // mocha: the vendor libwifi-hal (broadcom bcmdhd) SIGSEGVs at offset 0x40
++    // when this is called from configureChip on this Marvell sd8897 board,
++    // which then makes WifiService disable wifi entirely. The thermal
++    // mitigation knob is not needed for operation, so report not-supported
++    // instead of calling into the mismatched vendor library.
++    (void)mode;
++    (void)completion_window;
++    return WIFI_ERROR_NOT_SUPPORTED;
+ }
+ 
+ wifi_error WifiLegacyHal::setDscpToAccessCategoryMapping(uint32_t start, uint32_t end,
