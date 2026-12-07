@@ -1,0 +1,45 @@
+From: mocha <build@local>
+Subject: [PATCH] gd: accept only the first HCI initialization-complete callback
+
+The legacy vendor HAL can report completion more than once. set_value() on an
+already-satisfied std::promise throws std::future_error, nothing catches it,
+and com.android.bluetooth aborted (SIGABRT) on every enable attempt, so the
+adapter never came up. Gate it with an atomic so only the first completion is
+recorded.
+---
+diff --git a/system/gd/hal/hci_hal_impl_android.cc b/system/gd/hal/hci_hal_impl_android.cc
+index 57941e8..2128d8e 100644
+--- a/system/gd/hal/hci_hal_impl_android.cc
++++ b/system/gd/hal/hci_hal_impl_android.cc
+@@ -21,6 +21,7 @@
+ #include <com_android_bluetooth_flags.h>
+ 
+ #include <future>
++#include <atomic>
+ #include <mutex>
+ 
+ #include "common/stop_watch.h"
+@@ -79,7 +80,14 @@ public:
+ 
+   void initializationComplete() override {
+     common::StopWatch stop_watch(common::StopWatch::hciHalRxBuffer_, __func__);
+-    init_promise_.set_value();
++    // [mocha 2026-12-07] The legacy vendor HAL on this platform can report
++    // completion more than once (and can report it after a failed attempt).
++    // set_value() on an already-satisfied promise throws std::future_error,
++    // which nothing catches, so the process aborted on every enable. Accept
++    // only the first completion.
++    if (!init_promise_satisfied_.exchange(true)) {
++      init_promise_.set_value();
++    }
+   }
+ 
+   void hciEventReceived(const std::vector<uint8_t>& packet) override {
+@@ -130,6 +138,7 @@ public:
+ private:
+   std::mutex mutex_;
+   std::promise<void> init_promise_;
++  std::atomic<bool> init_promise_satisfied_{false};
+   HciHalCallbacks* callback_ = &kNullCallbacks;
+   LinkClocker& link_clocker_;
+   SnoopLogger* btsnoop_logger_;
