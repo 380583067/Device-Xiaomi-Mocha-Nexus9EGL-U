@@ -1,40 +1,37 @@
 From 5bf71d71b1730f7795a4d4bba02d345d1cfb0c43 Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
-Date: Sun, 29 Nov 2026 18:33:02 +0800
-Subject: [PATCH] bytestring: keep CBS_init exported from libcrypto
+Date: Mon, 7 Dec 2026 21:50:00 +0800
+Subject: [PATCH] bytestring: keep CBS_init exported from libcrypto (A16)
 
 Upstream made CBS_init an inline function, dropping the libcrypto.so
 export. Legacy 32-bit vendor blobs (Widevine libwvhidl.so,
 libwvdrmengine.so) resolve CBS_init dynamically and die with
-'cannot locate symbol "CBS_init"'. Restore it as an exported
-function; in-tree callers just emit a call instead of an inline body.
+cannot locate symbol "CBS_init", which crashes the DRM HAL every
+5s and breaks media playback. A16 moved cbs.c to C++ cbs.cc; the
+A15 .c patch no longer applies, so restore the export here.
 
-Change-Id: Icbsinitexport20261129
+Change-Id: Icbsinitexport20261207
 ---
- src/crypto/bytestring/cbs.c      | 7 +++++++
- src/include/openssl/bytestring.h | 9 +++++----
- 2 files changed, 12 insertions(+), 4 deletions(-)
-
-diff --git a/src/crypto/bytestring/cbs.c b/src/crypto/bytestring/cbs.c
-index c5f0464..96e404d 100644
---- a/src/crypto/bytestring/cbs.c
-+++ b/src/crypto/bytestring/cbs.c
-@@ -909,3 +909,10 @@ int CBS_parse_utc_time(const CBS *cbs, struct tm *out_tm,
+diff --git a/src/crypto/bytestring/cbs.cc b/src/crypto/bytestring/cbs.cc
+index fd11c5a..89450bc 100644
+--- a/src/crypto/bytestring/cbs.cc
++++ b/src/crypto/bytestring/cbs.cc
+@@ -910,3 +910,10 @@ int CBS_parse_utc_time(const CBS *cbs, struct tm *out_tm,
                         int allow_timezone_offset) {
    return CBS_parse_rfc5280_time_internal(cbs, 0, allow_timezone_offset, out_tm);
  }
 +
-+// [mocha 2026-11-29] See include/openssl/bytestring.h: restored as an exported
++// [mocha 2026-12-07] See include/openssl/bytestring.h: restored as an exported
 +// function so legacy vendor blobs (Widevine) keep resolving CBS_init.
 +void CBS_init(CBS *cbs, const uint8_t *data, size_t len) {
 +  cbs->data = data;
 +  cbs->len = len;
 +}
 diff --git a/src/include/openssl/bytestring.h b/src/include/openssl/bytestring.h
-index 961b7e3..359dfc3 100644
+index d5df0b2..445329f 100644
 --- a/src/include/openssl/bytestring.h
 +++ b/src/include/openssl/bytestring.h
-@@ -58,10 +58,11 @@ struct cbs_st {
+@@ -56,10 +56,12 @@ struct cbs_st {
  
  // CBS_init sets |cbs| to point to |data|. It does not take ownership of
  // |data|.
@@ -42,10 +39,11 @@ index 961b7e3..359dfc3 100644
 -  cbs->data = data;
 -  cbs->len = len;
 -}
-+// [mocha 2026-11-29] Upstream turned this into an inline function, which
-+// dropped the libcrypto.so export. Old vendor blobs (Widevine libwvhidl /
-+// libwvdrmengine) resolve CBS_init dynamically and fail to load. Keep the
-+// symbol exported from libcrypto; in-tree callers link against it.
++// [mocha 2026-12-07] Upstream turned this into an inline function, which
++// dropped the libcrypto.so export. Legacy 32-bit vendor blobs (Widevine
++// libwvhidl.so / libwvdrmengine.so) resolve CBS_init dynamically and fail to
++// load, killing the DRM HAL every 5s and breaking media playback. Keep the
++// symbol exported from libcrypto; in-tree callers link against it instead.
 +OPENSSL_EXPORT void CBS_init(CBS *cbs, const uint8_t *data, size_t len);
  
  // CBS_skip advances |cbs| by |len| bytes. It returns one on success and zero
