@@ -1,2 +1,8 @@
 # Charger
 ro.charger.enable_suspend=true
+
+# [mocha 2026-12-07] The Broadcom patchram download over the shared UART can
+# take 14.8 s on a cold boot. The gd shim's 3000 ms start timeout multiplied by
+# ro.hw_timeout_multiplier=3 is still only 9 s, so StartEverything aborted.
+# Non-ro properties are only loaded from product/build.prop on Android 16.
+bluetooth.gd.start_timeout=20000
