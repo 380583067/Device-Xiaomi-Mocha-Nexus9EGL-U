@@ -1,0 +1,34 @@
+From: mocha <build@local>
+Subject: [PATCH] gd: do not abort when the legacy HCI HAL reports a non-SUCCESS status
+
+The vendor android.hardware.bluetooth@1.0-service on this 3.10 platform
+reports a non-SUCCESS status from initializationComplete even though the
+controller is usable. The old assert aborted the whole Bluetooth stack
+(SIGABRT inside libbluetooth_jni) on every enable, so Bluetooth never came
+up and the framework kept the adapter off.
+
+Log the status and let the stack continue; if the controller really is
+unusable the HCI commands fail on their own.
+---
+diff --git a/system/gd/hal/hci_backend_hidl.cc b/system/gd/hal/hci_backend_hidl.cc
+index 4873f8e..4632d50 100644
+--- a/system/gd/hal/hci_backend_hidl.cc
++++ b/system/gd/hal/hci_backend_hidl.cc
+@@ -42,7 +42,16 @@ public:
+ 
+   using HidlStatus = ::android::hardware::bluetooth::V1_0::Status;
+   Return<void> initializationComplete(HidlStatus status) override {
+-    log::assert_that(status == HidlStatus::SUCCESS, "status == HidlStatus::SUCCESS");
++    // [mocha 2026-12-07] The legacy vendor HAL on this 3.10 platform reports a
++    // non-SUCCESS status here even though the controller is usable. The old
++    // assert aborted the whole Bluetooth stack (SIGABRT inside
++    // libbluetooth_jni), and Bluetooth stayed permanently off because the
++    // framework saw the process die on every enable. Log the status and let
++    // the stack continue; if the controller really is unusable the HCI
++    // commands below fail on their own.
++    if (status != HidlStatus::SUCCESS) {
++      log::error("initializationComplete: vendor HAL reported status {}, continuing", (int)status);
++    }
+     callbacks_->initializationComplete();
+     return Void();
+   }
