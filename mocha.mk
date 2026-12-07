@@ -797,3 +797,10 @@ PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI
 PRODUCT_COPY_FILES += \
     device/xiaomi/mocha/rootfs/mocha_nosleep.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mocha_nosleep.rc \
     device/xiaomi/mocha/rootfs/mocha_nosleep.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/mocha_nosleep.sh
+
+# [2026-12-07 display fix] persist.tegra.* properties cannot be set from
+# build.prop (property_service skips persist. entries); set them from init
+# after /data is mounted so gralloc never enters the FBC decompress path
+# that crashes the vendor composer. See rootfs/mocha_display.rc.
+PRODUCT_COPY_FILES += \
+    device/xiaomi/mocha/rootfs/mocha_display.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mocha_display.rc

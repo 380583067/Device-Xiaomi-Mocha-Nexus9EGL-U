@@ -1,0 +1,14 @@
+# mocha display bring-up (2026-12-07)
+#
+# Tegra framebuffer compression (FBC) crashes the vendor composer
+# (NvGrDecompressBuffer SIGSEGV in gralloc.nvgpu.so) on the first present
+# of a GPU-rendered buffer; SurfaceFlinger's fallback then renders the
+# lockscreen as garbage. gralloc reads these switches from persist.*
+# properties, which build.prop cannot set (property_service skips the
+# persist. prefix when loading build.prop files) — they must be set at
+# runtime after /data is mounted, hence late-start.
+
+on late-start
+    setprop persist.tegra.compression 0
+    setprop persist.tegra.decompression disabled
+    setprop persist.tegra.compositor glcomposer
