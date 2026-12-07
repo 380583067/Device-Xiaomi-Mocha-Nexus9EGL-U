@@ -242,11 +242,3 @@ dalvik.vm.heapmaxfree=8m
 # tree, so log instead of refusing to boot.
 ro.control_privapp_permissions=log
 
-# [2026-12-07 display fix] composer@2.1-service SIGSEGVs inside
-# NvGrDecompressBuffer (gralloc.nvgpu.so) on the first present of a
-# GPU-rendered buffer; after the crash SurfaceFlinger falls back to a
-# broken composition path and the lockscreen renders as garbage.
-# Disable Tegra framebuffer compression entirely so the decompress path
-# is never taken.
-persist.tegra.compression=disabled
-persist.tegra.decompression=disabled
