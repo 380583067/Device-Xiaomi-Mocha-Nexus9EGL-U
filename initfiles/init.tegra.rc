@@ -38,6 +38,13 @@ service watchdogd /system/bin/watchdogd 10 20
 on early-init
     chmod 0775 /sys/fs/bpf
     mount debugfs debugfs /sys/kernel/debug mode=0755
+    # [2026-12-08] Settings falls back to the pre-Material3 (Android 11 looking)
+    # layout because the com.android.settingslib.widget.theme aconfig flag
+    # is_expressive_design_enabled defaults to off in this build. The helper
+    # SettingsThemeHelper.isExpressiveTheme() checks this system property
+    # first, so setting it here restores the modern Settings design without
+    # touching the flag.
+    setprop is_expressive_design_enabled 1
 
 on init
     # Camera fix: this used to be
