@@ -1,0 +1,216 @@
+From 24943d05944d284b11cf87d35d20a7b458e72f8d Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Mon, 7 Dec 2026 23:55:00 +0800
+Subject: [PATCH] RenderEngine: bounded texture release behind
+ debug.re.texture_release
+
+Upstream deletes each AutoBackendTexture as soon as its last reference is
+gone, which trips the Tegra blob's crashy teardown; 0011 avoided that by
+never destroying anything, which leaks every imported buffer's GL texture,
+its EGLImage and the nvmap pages behind them.
+
+NvMap is a separate pool from system RAM. NvMapMemUsed reached 719 MB on this
+2 GB device (SurfaceFlinger alone 339 MB) while per-process PSS still looked
+small, until SurfaceFlinger could not allocate a new graphics buffer and the
+display froze - which reads as a dead system even though every process is
+alive.
+
+With debug.re.texture_release=1:
+
+* CleanupManager queues a texture once its use count reaches zero (the
+  deferred list goes through the same queue) and cleanup(), on the render
+  thread with the GL context current, deletes entries idle for more than
+  15 s. mQueuedForDelete prevents double-queueing from unref(true) plus the
+  SkImage/SkSurface release callbacks. Failed (blob) textures carry a
+  permanent ref from makeImage and never reach count 0, so the crashy
+  teardown stays unreachable for them.
+* GaneshBackendTexture's dtor runs mDeleteProc only when the same property is
+  set and the texture is not a failed one. On the legacy TEXTURE_2D EGL path
+  (debug.re.legacy_egl=1) that is glDeleteTextures + eglDestroyImageKHR, and
+  the KHR destroy is what finally drops the nvmap reference.
+
+Property off = bring-up behaviour (leak instead of risking the blob).
+
+Change-Id: If63cb9649de630ff4e48a52c5dcbabcc70eb21d6
+---
+ libs/renderengine/skia/AutoBackendTexture.h        | 95 ++++++++++++++++++++--
+ .../skia/compat/GaneshBackendTexture.cpp           | 20 ++++-
+ 2 files changed, 105 insertions(+), 10 deletions(-)
+
+diff --git a/libs/renderengine/skia/AutoBackendTexture.h b/libs/renderengine/skia/AutoBackendTexture.h
+index a570ad0..311195a 100644
+--- a/libs/renderengine/skia/AutoBackendTexture.h
++++ b/libs/renderengine/skia/AutoBackendTexture.h
+@@ -22,6 +22,10 @@
+ #include <sys/types.h>
+ #include <ui/GraphicTypes.h>
+ 
++#include <cutils/properties.h>
++#include <utils/Mutex.h>
++#include <utils/Timers.h>
++
+ #include "android-base/macros.h"
+ #include "compat/SkiaBackendTexture.h"
+ 
+@@ -45,34 +49,103 @@ public:
+     // the resources are reclaimed by setting the manager into deferred mode.
+     class CleanupManager {
+     public:
+-        CleanupManager() = default;
++        CleanupManager() {
++            // [mocha 2026-12-07] Bounded texture release, ported from the A15
++            // branch. Upstream deletes every texture immediately, which trips
++            // the blob's crashy teardown when a SkImage/SkSurface release
++            // callback still holds a reference; 0011 dodged that by never
++            // destroying anything, which leaks each imported buffer's GL
++            // texture, its EGLImage and the nvmap pages behind them. NvMap is
++            // a separate pool from system RAM: NvMapMemUsed reached 719 MB on
++            // this 2 GB device while per-process PSS looked small, until
++            // SurfaceFlinger could not allocate and the display froze.
++            //
++            // With debug.re.texture_release=1, deletion happens only after the
++            // use count has been zero for the grace period, on the render
++            // thread with the GL context current. Failed (blob) textures carry
++            // a permanent ref (makeImage) and never reach count 0, so the
++            // crashy paths stay unreachable for them. The rest are torn down
++            // through the legacy TEXTURE_2D EGL path
++            // (debug.re.legacy_egl=1), where eglDestroyImageKHR drops the
++            // nvmap reference.
++            char value[PROP_VALUE_MAX] = {};
++            __system_property_get("debug.re.texture_release", value);
++            mReleaseEnabled = (value[0] == '1');
++        }
++
+         void add(AutoBackendTexture* abt) {
++            if (!mReleaseEnabled) {
++                // Bring-up behaviour when the switch is off: leak one texture
++                // per distinct buffer instead of risking the blob teardown.
++                return;
++            }
+             if (mDeferCleanup) {
++                // A frame is being drawn; keep upstream's list semantics.
++                AutoMutex _l(mMutex);
+                 mCleanupList.push_back(abt);
+-            } else {
+-                delete abt;
++                return;
+             }
++            if (abt->mQueuedForDelete || abt->mUsageCount > 0) {
++                return;
++            }
++            // unref() can also run from Skia's image/surface release callbacks;
++            // queueing is cheap and must not race with cleanup()'s iteration.
++            abt->mQueuedForDelete = true;
++            AutoMutex _l(mMutex);
++            mPending.emplace_back(abt, systemTime(SYSTEM_TIME_MONOTONIC));
+         }
+ 
+         void setDeferredStatus(bool enabled) { mDeferCleanup = enabled; }
+ 
+-        bool isEmpty() const { return mCleanupList.empty(); }
++        bool isEmpty() const { return mPending.empty() && mCleanupList.empty(); }
+ 
+-        // If any AutoBackedTextures were added while in deferred mode this method
+-        // will ensure they are deleted before returning.  It must only be called
+-        // on the thread where the GPU context that created the AutoBackedTexture
+-        // is active.
++        // Deletes textures that have been unused for longer than the grace
++        // period. Called on the render thread with the GL context current.
++        // While a frame is being drawn (deferred mode) nothing is destroyed.
+         void cleanup() {
++            AutoMutex _l(mMutex);
+             for (auto abt : mCleanupList) {
+-                delete abt;
++                if (abt->mQueuedForDelete) {
++                    continue;
++                }
++                abt->mQueuedForDelete = true;
++                mPending.emplace_back(abt, systemTime(SYSTEM_TIME_MONOTONIC));
+             }
+             mCleanupList.clear();
++
++            const nsecs_t now = systemTime(SYSTEM_TIME_MONOTONIC);
++            for (auto it = mPending.begin(); it != mPending.end();) {
++                if (mDeferCleanup) {
++                    return;
++                }
++                if (it->abt->mUsageCount > 0) {
++                    // Revived (a queued texture should have no LocalRef left,
++                    // but never delete a referenced texture).
++                    it->abt->mQueuedForDelete = false;
++                    it = mPending.erase(it);
++                    continue;
++                }
++                if (now - it->queuedAt < kGracePeriodNs) {
++                    ++it;
++                    continue;
++                }
++                delete it->abt;
++                it = mPending.erase(it);
++            }
+         }
+ 
+     private:
+         DISALLOW_COPY_AND_ASSIGN(CleanupManager);
++        static constexpr nsecs_t kGracePeriodNs = 15LL * 1000000000LL;
+         bool mDeferCleanup = false;
++        bool mReleaseEnabled = false;
++        mutable Mutex mMutex;
+         std::vector<AutoBackendTexture*> mCleanupList;
++        struct Pending {
++            AutoBackendTexture* abt;
++            nsecs_t queuedAt;
++        };
++        std::vector<Pending> mPending;
+     };
+ 
+     // Local reference that supports RAII-style management of an AutoBackendTexture
+@@ -143,6 +216,10 @@ private:
+ 
+     std::unique_ptr<SkiaBackendTexture> mBackendTexture;
+     int mUsageCount = 0;
++    // [mocha 2026-12-07] Set by CleanupManager when the texture is queued for
++    // destruction; prevents double-queueing when both unref(true) (last
++    // LocalRef) and the SkImage/SkSurface release callbacks reach count 0.
++    bool mQueuedForDelete = false;
+     sk_sp<SkImage> mImage = nullptr;
+     sk_sp<SkSurface> mSurface = nullptr;
+     ui::Dataspace mDataspace = ui::Dataspace::UNKNOWN;
+diff --git a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
+index d9b4571..cb33fe8 100644
+--- a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
++++ b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
+@@ -31,6 +31,7 @@
+ 
+ #include <android/hardware_buffer.h>
+ #include <common/trace.h>
++#include <cutils/properties.h>
+ #include <log/log_main.h>
+ 
+ namespace android::renderengine::skia {
+@@ -82,7 +83,24 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
+ 
+ GaneshBackendTexture::~GaneshBackendTexture() {
+     if (mBackendTexture.isValid()) {
+-        mDeleteProc(mImageCtx);
++        // [mocha 2026-12-07] Bounded release, ported from the A15 branch.
++        // mDeleteProc/mImageCtx come from
++        // GrAHardwareBufferUtils::MakeGLBackendTexture. With
++        // debug.re.texture_release the imported textures go through the legacy
++        // TEXTURE_2D EGL path (debug.re.legacy_egl=1), so the delete proc only
++        // runs glDeleteTextures + eglDestroyImageKHR - plain EGL calls the blob
++        // handles fine. The KHR destroy is what drops the nvmap reference;
++        // without it graphics buffers accumulate until SurfaceFlinger can no
++        // longer allocate and the display freezes. Failed textures keep the
++        // leak: the blob's half-initialized image ctx still crashes on teardown
++        // (SIGBUS, BUS_ADRALN, fault addr 0x5).
++        char value[PROP_VALUE_MAX] = {};
++        __system_property_get("debug.re.texture_release", value);
++        if (value[0] == '1' && !mImageFailed) {
++            mDeleteProc(mImageCtx);
++        } else {
++            ALOGE("GaneshBackendTexture: leaking image ctx on teardown");
++        }
+         mBackendTexture = {};
+     }
+ }

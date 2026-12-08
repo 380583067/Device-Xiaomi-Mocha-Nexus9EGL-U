@@ -82,7 +82,7 @@ ro.sf.use_hwc_vsync=1
 # set, SF hands the composer no application buffers at all (equivalent to
 # the manual "service call SurfaceFlinger 1008 i32 1" workaround, but
 # effective from the very first frame).
-persist.sf.force_gpu_composition=true
+persist.sf.force_gpu_composition=false
 
 # [mocha 2026-12-07] This is a 2014 Tegra K1 board. The Bluetooth patchram
 # download over the shared Broadcom UART needs 3.4 s on a quiet boot, which is
