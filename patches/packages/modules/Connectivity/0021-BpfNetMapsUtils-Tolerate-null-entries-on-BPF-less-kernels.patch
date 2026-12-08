@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000021 Mon Sep 17 00:00:00 2001
+From: 380583067 <www.1064326656@qq.com>
+Date: Mon, 7 Dec 2026 23:05:00 +0800
+Subject: [PATCH] BpfNetMapsUtils: tolerate null entries on BPF-less kernels
+
+The existing guard only covers a null map object. On a kernel without BPF
+support (Tegra 124, 3.10) the map handle is still handed out, but
+getValue() returns null instead of raising ErrnoException, so the
+unconditional ".val" dereference in getUidNetworkingBlockedReasons()
+throws NullPointerException.
+
+NetworkMonitor's TcpSocketTracker reaches that path as soon as a network
+passes validation, which kills com.android.networkstack.process.
+ConnectivityModuleConnector treats the lost network stack as
+unrecoverable and takes system_server down with it, so the whole device
+soft reboots every time Wi-Fi finishes validating.
+
+Treat a null U32/U8 entry as "not blocked" / "data saver off" and guard
+uidOwnerMap as well.
+
+Change-Id: I7d3f9a2c1b6e4f8d90a5c3e7b2f14d6a8c0e5b21
+---
+ framework/src/android/net/BpfNetMapsUtils.java | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/framework/src/android/net/BpfNetMapsUtils.java b/framework/src/android/net/BpfNetMapsUtils.java
+index 27c2306..5e9e691 100644
+--- a/framework/src/android/net/BpfNetMapsUtils.java
++++ b/framework/src/android/net/BpfNetMapsUtils.java
+@@ -272,8 +272,13 @@ public class BpfNetMapsUtils {
+         final long uidRuleConfig;
+         final long uidMatch;
+         try {
+-            uidRuleConfig = configurationMap.getValue(UID_RULES_CONFIGURATION_KEY).val;
+-            final UidOwnerValue value = uidOwnerMap.getValue(new Struct.S32(uid));
++            final U32 config = configurationMap.getValue(UID_RULES_CONFIGURATION_KEY);
++            // Kernels without BPF support hand back a null entry here instead of
++            // raising ErrnoException. Treat a missing configuration as "not blocked".
++            if (config == null) return BLOCKED_REASON_NONE;
++            uidRuleConfig = config.val;
++            final UidOwnerValue value = (uidOwnerMap != null)
++                    ? uidOwnerMap.getValue(new Struct.S32(uid)) : null;
+             uidMatch = (value != null) ? value.rule : 0L;
+         } catch (ErrnoException e) {
+             throw new ServiceSpecificException(e.errno,
+@@ -366,9 +371,13 @@ public class BpfNetMapsUtils {
+      */
+     public static boolean getDataSaverEnabled(IBpfMap<S32, U8> dataSaverEnabledMap) {
+         throwIfPreT("getDataSaverEnabled is not available on pre-T devices");
++        if (dataSaverEnabledMap == null) return false;
+ 
+         try {
+-            return dataSaverEnabledMap.getValue(DATA_SAVER_ENABLED_KEY).val == DATA_SAVER_ENABLED;
++            final U8 value = dataSaverEnabledMap.getValue(DATA_SAVER_ENABLED_KEY);
++            // Kernels without BPF support hand back a null entry here; report data
++            // saver as disabled rather than dereferencing a null struct.
++            return value != null && value.val == DATA_SAVER_ENABLED;
+         } catch (ErrnoException e) {
+             throw new ServiceSpecificException(e.errno, "Unable to get data saver: "
+                     + Os.strerror(e.errno));
