@@ -30,6 +30,12 @@ namespace aidl::android::hardware::vibrator {
 namespace {
 
 constexpr char kEnableNode[] = "/sys/class/timed_output/vibrator/enable";
+// [mocha 2026-12-08] The Immersion TSPDRV driver leaves its amplitude variable at
+// zero until something writes this node, and the RTP value it hands the DRV2604
+// is taken from it. Without the write the motor never turns, which is why touch
+// feedback was silent even though the HAL reported every effect as finished.
+constexpr char kStrengthNode[] = "/sys/vibrator/pwmvalue";
+constexpr int32_t kMaxStrength = 127;  // DRV2604 RTP range is 0..127
 
 // Effect lengths are what the framework expects for a tap; keep them in the
 // same ballpark as the hardware timed-out pulses the old HIDL HAL produced.
@@ -50,8 +56,27 @@ Vibrator::Vibrator() : mNodeWritable(nodeWritable(kEnableNode)) {
     }
 }
 
+bool Vibrator::writeNode(const char* path, int32_t value) const {
+    int fd = open(path, O_WRONLY | O_CLOEXEC);
+    if (fd < 0) {
+        LOG(ERROR) << "open " << path << " failed: " << errno;
+        return false;
+    }
+    char buf[16];
+    int len = snprintf(buf, sizeof(buf), "%d", value);
+    ssize_t written = ::write(fd, buf, len);
+    close(fd);
+    return written == len;
+}
+
 bool Vibrator::writeDuration(int32_t durationMs) const {
     if (!mNodeWritable) return false;
+
+    // Program the amplitude first: the driver copies it into the chip on the
+    // pulse that follows, and a zero amplitude produces no motion at all.
+    bool strengthOk = writeNode(kStrengthNode, kMaxStrength);
+    LOG(INFO) << "writeDuration " << durationMs << "ms strength="
+              << (strengthOk ? "ok" : "FAILED");
 
     int fd = open(kEnableNode, O_WRONLY | O_CLOEXEC);
     if (fd < 0) {
