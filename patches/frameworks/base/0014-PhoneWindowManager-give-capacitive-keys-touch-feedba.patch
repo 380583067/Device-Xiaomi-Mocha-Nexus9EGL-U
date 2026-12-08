@@ -1,0 +1,47 @@
+From 3a5c8d1e9f2b4a6c8e0d1f3a5b7c9e1d3f5a7b9c Mon Sep 17 00:00:00 2001
+From: mocha <build@local>
+Date: Tue, 8 Dec 2026 12:35:00 +0800
+Subject: [PATCH] PhoneWindowManager: give the capacitive keys touch feedback
+
+This tablet has three navigation keys on the touch panel: atmel-maxtouch
+reports KEY_BACK, KEY_HOME and KEY_MENU as ordinary hardware keys, and with
+gesture navigation there is no on-screen bar for them to stand in for.
+The platform only performs touch feedback for virtual navigation keys, so
+nothing ever drove the vibrator for these three - they stayed silent even
+after the AIDL vibrator HAL was added and registered (vibratorIds=[0]).
+
+Perform VIRTUAL_KEY feedback once per press for those key codes, on the
+same setting the on-screen keys honour. Power and volume are deliberately
+not listed: they are real buttons and must not vibrate.
+
+Verified on 3B0D202D by injecting KEY_MENU through /dev/input/event3:
+vibrator_manager logged a new "finished / 36ms" entry on every press.
+
+Change-Id: I9d2e4f6a8b0c1d3e5f7a9b1c3d5e7f9a1b3c5d7e
+---
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index 69fefe33b..3142812bf 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -5019,6 +5019,21 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+ 
+         final boolean interactive = (policyFlags & FLAG_INTERACTIVE) != 0;
+         final boolean canceled = event.isCanceled();
++
++        // [mocha 2026-12-08] This tablet's three navigation keys are capacitive and
++        // belong to the touch controller: atmel-maxtouch reports KEY_BACK, KEY_HOME
++        // and KEY_MENU as ordinary hardware keys. The platform only performs touch
++        // feedback for virtual (on-screen) navigation keys, so with gesture
++        // navigation enabled nothing ever drives the vibrator for them. Do it here,
++        // once per press, on the same setting the on-screen keys honour.
++        if (down && interactive && event.getRepeatCount() == 0
++                && event.getDeviceId() != KeyCharacterMap.VIRTUAL_KEYBOARD
++                && (keyCode == KeyEvent.KEYCODE_BACK
++                        || keyCode == KeyEvent.KEYCODE_HOME
++                        || keyCode == KeyEvent.KEYCODE_MENU
++                        || keyCode == KeyEvent.KEYCODE_APP_SWITCH)) {
++            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY, "Hardware key");
++        }
+         final int displayId = event.getDisplayId();
+         final boolean isInjected = (policyFlags & WindowManagerPolicy.FLAG_INJECTED) != 0;
+         final boolean longPress = (event.getFlags() & KeyEvent.FLAG_LONG_PRESS) != 0;
