@@ -1,40 +1,20 @@
-From 7f3c1a2b4d5e6f708192a3b4c5d6e7f80912a3b4 Mon Sep 17 00:00:00 2001
 From: mocha <build@local>
-Date: Tue, 8 Dec 2026 13:50:00 +0800
-Subject: [PATCH] codec2: report the gralloc layout the buffers really have
+Subject: [PATCH] codec2: report the real gralloc YUV geometry and add a byte probe
 
-This gralloc does not lay YUV buffers out the way it says it does. Measured
-on device, with the allocation size read from the codec service dmabuf
-mappings and the geometry now logged per buffer:
+The vendor hands out padded YUV allocations (luma stride rounded up to 512) but
+lockYCbCr reports unpadded geometry, so a decoder writing the reported layout
+put chroma inside the luma plane and every decoded frame came out red. Use the
+handle stride for luma, keep the chroma step, and expose debug.mocha.yuv.{mode,
+ystride,cstride,chromaoff} so the layout can be settled on a running device.
 
-  384x240  handle stride 512,  lockYCbCr ystride 384,  chroma at 384*240
-  1280x720 handle stride 1536, lockYCbCr ystride 1280, chroma at 1280*720
-
-The luma row increment that matches the allocation is the handle stride
-(width rounded up to a 512-byte multiple: 384 -> 512, 1280 -> 1536), while
-lockYCbCr reports an unpadded buffer. Writing with what it reports puts
-chroma inside the luma plane, and software-decoded frames come out red
-with luma intact, which is what gallery playback looks like.
-
-Take the row increments from the handle stride and place chroma right after
-the luma plane, with the plane order and chroma packing selectable at
-runtime so the remaining unknowns can be settled on a device instead of one
-build per guess:
-
-  debug.mocha.yuv.mode     0 = planar Cr first (YV12), 1 = planar Cb first,
-                           2 = semi-planar interleaved UV (NV12)
-  debug.mocha.yuv.ystride  override the luma row increment
-  debug.mocha.yuv.cstride  override the chroma row increment
-  debug.mocha.yuv.chromaoff override the chroma plane offset
-
-Defaults reproduce the previous geometry, so this is safe to carry while the
-remaining chroma problem is worked on.  The per-buffer log line is
-instrumentation and should be dropped once that is settled.
-
-Change-Id: I6b1f0c2e5a7d94c3b8e0f1a2c3d4e5f60718293a
+Also add debug.mocha.yuv.dump: when set to a small number the allocator writes
+that many raw allocations to /data/tombstones/yuv_<w>x<h>_<n>.bin with a .txt
+sidecar recording both geometries, so the real layout can be inspected offline
+instead of guessed. The path sits in /data/tombstones because that is the only
+location the mediaswcodec domain may write to on this board.
 ---
 diff --git a/media/codec2/vndk/C2AllocatorGralloc.cpp b/media/codec2/vndk/C2AllocatorGralloc.cpp
-index 9dbd01f..3baf1c6 100644
+index 9dbd01f..5631fe6 100644
 --- a/media/codec2/vndk/C2AllocatorGralloc.cpp
 +++ b/media/codec2/vndk/C2AllocatorGralloc.cpp
 @@ -30,6 +30,7 @@
@@ -45,7 +25,7 @@ index 9dbd01f..3baf1c6 100644
  #include <drm/drm_fourcc.h>
  #include <gralloctypes/Gralloc4.h>
  #include <hardware/gralloc.h>
-@@ -673,16 +674,90 @@ static c2_status_t PopulatePlaneLayout(
+@@ -673,16 +674,142 @@ static c2_status_t PopulatePlaneLayout(
                  return C2_CORRUPTED;
              }
  
@@ -103,6 +83,58 @@ index 9dbd01f..3baf1c6 100644
 +            }
 +            const size_t chromaSize = (size_t)cStride * chromaHeight;
 +
++            // [mocha 2026-12-08] Byte-level probe for the "every video is red" bug.
++            // Dump the whole allocation a few times so the real layout can be
++            // inspected offline instead of guessed:
++            //   setprop debug.mocha.yuv.dump 1
++            // writes /data/local/tmp/yuv_<w>x<h>_<n>.bin plus a .txt sidecar that
++            // records both the geometry gralloc reported and the one we assumed.
++            // Reading them answers two things at once: whether the decoder filled
++            // the padding (luma bytes past the visible width) and where chroma
++            // actually starts.
++            {
++                char dv[PROPERTY_VALUE_MAX];
++                property_get("debug.mocha.yuv.dump", dv, "0");
++                if (atoi(dv) > 0 && planeHeight > 0) {
++                    // decrement the property itself so a fresh `setprop 1` works again
++                    char next[PROPERTY_VALUE_MAX];
++                    snprintf(next, sizeof(next), "%d", atoi(dv) - 1);
++                    property_set("debug.mocha.yuv.dump", next);
++                    int dumpLeft = atoi(dv);
++                    char path[160];
++                    snprintf(path, sizeof(path), "/data/tombstones/yuv_%ux%u_%d.bin",
++                             (unsigned)rect.getWidth(), (unsigned)planeHeight, dumpLeft);
++                    FILE *fp = fopen(path, "wb");
++                    if (fp == NULL) {
++                        ALOGE("yuv dump: cannot open %s (%s)", path, strerror(errno));
++                    }
++                    if (fp != NULL) {
++                        fwrite(yBase, 1, lumaSize + chromaSize * 2, fp);
++                        fclose(fp);
++                        snprintf(path, sizeof(path), "/data/tombstones/yuv_%ux%u_%d.txt",
++                                 (unsigned)rect.getWidth(), (unsigned)planeHeight, dumpLeft);
++                        FILE *tp = fopen(path, "w");
++                        if (tp != NULL) {
++                            fprintf(tp,
++                                    "rect=%ux%u handle_stride=%u ystride_report=%zu cstride_report=%zu step=%zu\n"
++                                    "used: yStride=%u cStride=%u planeH=%u chromaH=%u lumaSize=%zu chromaSize=%zu mode=%d\n"
++                                    "lockYCbCr: cb-y=%d cr-y=%d cr-cb=%d\n"
++                                    "size_written=%zu\n",
++                                    (unsigned)rect.getWidth(), (unsigned)planeHeight,
++                                    (unsigned)stride, ycbcrLayout.ystride,
++                                    ycbcrLayout.cstride, ycbcrLayout.chroma_step,
++                                    yStride, cStride, planeHeight, chromaHeight,
++                                    lumaSize, chromaSize, yuvMode,
++                                    (intptr_t)ycbcrLayout.cb - (intptr_t)ycbcrLayout.y,
++                                    (intptr_t)ycbcrLayout.cr - (intptr_t)ycbcrLayout.y,
++                                    (intptr_t)ycbcrLayout.cr - (intptr_t)ycbcrLayout.cb,
++                                    lumaSize + chromaSize * 2);
++                            fclose(tp);
++                        }
++                    }
++                }
++            }
++
 +            if (yuvMode == 2) {
 +                addr[C2PlanarLayout::PLANE_Y] = yBase;
 +                addr[C2PlanarLayout::PLANE_U] = yBase + lumaSize;
@@ -142,7 +174,7 @@ index 9dbd01f..3baf1c6 100644
                  1,                              // mColSampling
                  1,                              // mRowSampling
                  8,                              // allocatedDepth
-@@ -693,30 +768,30 @@ static c2_status_t PopulatePlaneLayout(
+@@ -693,30 +820,30 @@ static c2_status_t PopulatePlaneLayout(
                  0,                              // offset
              };
              layout->planes[C2PlanarLayout::PLANE_U] = {

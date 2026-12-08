@@ -246,11 +246,33 @@ static int tegra_alloc(alloc_device_t *dev, int w, int h, int format, int usage,
         usage = asked;
     }
 
-    int result = gVendorAlloc(dev, w, h, format, usage, handle, stride);
+    /* [mocha 2026-12-08 video decoders output no picture] The vendor never actually
+     * hands out HAL_PIXEL_FORMAT_YCbCr_420_888: gralloc.tegra.so refuses it at
+     * allocation or, when it does come back, NvGrLock_ycbcr() rejects it with
+     * "Attempting to lock buffer with format 0x100" and the plane pointers stay
+     * NULL. YV12 (0x23) is the only YUV format the vendor implements properly and
+     * it is what every software consumer already receives (see the retry path at
+     * the bottom of this function, and the software decoder thumbnail path).
+     *
+     * A hardware-accelerated producer (the Codec2 output surface, usage with
+     * HW_TEXTURE / HW_COMPOSER / HW_RENDER) used to skip both the BLOB path and
+     * the YV12 retry, so it kept the raw 420_888 request: the decoder ran fine -
+     * C2AllocatorGralloc logged a valid layout and C2BqBuffer kept dequeuing - but
+     * nothing could ever read the frame, which is exactly the black picture every
+     * video player shows. Ask for YV12 up front for those too and keep the
+     * GraphicBuffer metadata consistent with what was really allocated.
+     */
+    int allocFormat = format;
+    if (format == HAL_PIXEL_FORMAT_YCbCr_420_888) {
+        allocFormat = HAL_PIXEL_FORMAT_YV12;
+    }
+
+    int result = gVendorAlloc(dev, w, h, allocFormat, usage, handle, stride);
 
     if (tracing()) {
-        ALOGI("alloc %dx%d format %#x usage %#x -> %d, stride %d", w, h, format,
-              usage, result, (result == 0 && stride != NULL) ? *stride : -1);
+        ALOGI("alloc %dx%d format %#x -> %#x usage %#x -> %d, stride %d", w, h,
+              format, allocFormat, usage, result,
+              (result == 0 && stride != NULL) ? *stride : -1);
     }
 
     /* [2026-11-22 recording chroma stripes] A YUV buffer only touched by the CPU
