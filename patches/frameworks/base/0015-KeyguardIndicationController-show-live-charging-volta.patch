@@ -1,0 +1,184 @@
+From: mocha <build@local>
+Subject: [PATCH] SystemUI: show live charging voltage, power and current on the lock screen
+
+Ported from the A15 tree (device/xiaomi/mocha/patches/frameworks/base/0003).
+
+The mocha health HAL never reports maxChargingCurrent/maxChargingVoltage, so
+KeyguardIndicationController kept mChargingWattage at 0: every charger was
+classified CHARGING_UNKNOWN and the lock screen showed no numbers at all.
+
+Sample the kernel's power-supply sysfs nodes instead (labelled sysfs_batteryinfo,
+world readable):
+
+  - prefer the charger side (/sys/class/power_supply/usb): that is the voltage
+    the brick negotiated and the current the board pulls from it. Battery side
+    only made a healthy 5V/2A link read as "3.9V", which looks like slow
+    charging even when it is not;
+  - fall back to the fuel gauge (/sys/class/power_supply/battery) on supplies
+    that do not export charger-side numbers;
+  - append voltage, power and current in mA, e.g.
+    "Charging · 5.02V · 1.9W · 380mA", so a PC port (40-500mA) is
+    distinguishable from a wall charger at a glance;
+  - when the HAL wattage is absent, feed the measured power into the
+    fast/slow classification so an SDP port reads "charging slowly" while a
+    real charger reads "charging fast".
+
+Samples are taken on the KeyguardUpdateMonitor callback thread, stored in
+volatile fields and refreshed with every ACTION_BATTERY_CHANGED.
+---
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java b/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
+index 7f0926a44..a9fa6a22f 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
+@@ -129,7 +129,11 @@ import com.android.systemui.util.wakelock.WakeLock;
+ import dagger.Lazy;
+ 
+ import java.io.PrintWriter;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.nio.file.Paths;
+ import java.text.NumberFormat;
++import java.util.Locale;
+ import java.util.Set;
+ import java.util.function.Consumer;
+ 
+@@ -226,6 +230,23 @@ public class KeyguardIndicationController {
+     private boolean mBatteryDead;
+     private boolean mIncompatibleCharger;
+     private int mChargingWattage;
++    // [mocha charging telemetry 2026-12-09, ported from A15] Live measurements
++    // read straight from the kernel power-supply sysfs nodes. The health HAL on
++    // this board never reports maxChargingWattage, so mChargingWattage stayed 0,
++    // KeyguardIndicationController classified every charger CHARGING_UNKNOWN and
++    // the lock screen showed no numbers at all. voltage_now is microvolts,
++    // current_now microamps (negative while charging on this fuel gauge) and the
++    // derived wattage microwatts; -1 means "the node is not there".
++    private volatile long mLiveChargingVoltageUv;
++    private volatile long mLiveChargingCurrentUa;
++    private volatile long mLiveChargingWattageUw;
++    // The charger side (/sys/class/power_supply/usb) is what the brick actually
++    // negotiated and what the board pulls from it. Showing only the battery side
++    // made a healthy 5 V/2 A link read as "3.9 V", which looks like slow
++    // charging even when it is not.
++    private volatile long mLiveChargerVoltageUv;
++    private volatile long mLiveChargerCurrentUa;
++    private volatile long mLiveChargerWattageUw;
+     private int mBatteryLevel = -1;
+     private boolean mBatteryPresent = true;
+     protected long mChargingTimeRemaining;
+@@ -645,12 +666,84 @@ public class KeyguardIndicationController {
+         });
+     }
+ 
++    // [mocha charging telemetry 2026-12-09] Reads one integer node from a
++    // power-supply device. Returns -1 when absent or unreadable so callers fall
++    // back to the health HAL values instead of showing garbage.
++    private static long readSysfsNode(String supply, String node) {
++        try {
++            Path path = Paths.get("/sys/class/power_supply", supply, node);
++            return Long.parseLong(Files.readAllLines(path).get(0).trim());
++        } catch (RuntimeException | java.io.IOException e) {
++            return -1;
++        }
++    }
++
++    private static long readBatterySysfsNode(String node) {
++        return readSysfsNode("battery", node);
++    }
++
++    /** Samples the live charging voltage/current into the telemetry fields. */
++    private void refreshLiveChargingTelemetry() {
++        if (!mPowerPluggedIn) {
++            mLiveChargingVoltageUv = -1;
++            mLiveChargingCurrentUa = -1;
++            mLiveChargingWattageUw = -1;
++            mLiveChargerVoltageUv = -1;
++            mLiveChargerCurrentUa = -1;
++            mLiveChargerWattageUw = -1;
++            return;
++        }
++        mLiveChargerVoltageUv = readSysfsNode("usb", "voltage_now");
++        mLiveChargerCurrentUa = readSysfsNode("usb", "current_now");
++        if (mLiveChargerVoltageUv > 0 && mLiveChargerCurrentUa != 0) {
++            mLiveChargerWattageUw =
++                    Math.abs(mLiveChargerVoltageUv * mLiveChargerCurrentUa) / 1_000_000;
++        } else {
++            mLiveChargerWattageUw = -1;
++        }
++        mLiveChargingVoltageUv = readBatterySysfsNode("voltage_now");
++        mLiveChargingCurrentUa = readBatterySysfsNode("current_now");
++        if (mLiveChargingVoltageUv > 0 && mLiveChargingCurrentUa != 0) {
++            // uV * uA = pW; charging is negative current on this gauge.
++            mLiveChargingWattageUw =
++                    Math.abs(mLiveChargingVoltageUv * mLiveChargingCurrentUa) / 1_000_000;
++        } else {
++            mLiveChargingWattageUw = -1;
++        }
++    }
++
+     private void updateLockScreenBatteryMsg(boolean animate) {
+         if (mBatteryPresent && (mPowerPluggedIn || mEnableBatteryDefender)) {
+             String powerIndication = computePowerIndication();
+             if (DEBUG_CHARGING_SPEED) {
+                 powerIndication += ",  " + (mChargingWattage / 1000) + " mW";
+             }
++            // [mocha charging telemetry 2026-12-09] Prefer the charger side (what
++            // the brick delivers) and fall back to the battery side on supplies
++            // that do not report it, then append voltage, power and current in
++            // the same order the A15 build used, e.g. "Charging slowly/charging
++            // · 5.02V · 1.9W · 380mA" - the current is what tells a PC port
++            // (40-500 mA) apart from a wall charger at a glance.
++            final long shownVoltageUv = mLiveChargerVoltageUv > 0
++                    ? mLiveChargerVoltageUv : mLiveChargingVoltageUv;
++            final long shownWattageUw = mLiveChargerWattageUw > 0
++                    ? mLiveChargerWattageUw : mLiveChargingWattageUw;
++            if (shownVoltageUv > 0 && shownWattageUw > 0) {
++                powerIndication += String.format(Locale.getDefault(),
++                        " · %.2fV · %s",
++                        shownVoltageUv / 1_000_000.0,
++                        shownWattageUw >= 1_000_000
++                                ? String.format(Locale.getDefault(), "%.1fW",
++                                        shownWattageUw / 1_000_000.0)
++                                : String.format(Locale.getDefault(), "%dmW",
++                                        shownWattageUw / 1000));
++                final long shownCurrentUa = mLiveChargerCurrentUa > 0
++                        ? mLiveChargerCurrentUa : mLiveChargingCurrentUa;
++                if (shownCurrentUa > 0) {
++                    powerIndication += String.format(Locale.getDefault(), " · %dmA",
++                            Math.abs(shownCurrentUa) / 1000);
++                }
++            }
+ 
+             mKeyguardLogger.logUpdateBatteryIndication(powerIndication, mPowerPluggedIn);
+             mRotateTextViewController.updateIndication(
+@@ -1372,7 +1465,30 @@ public class KeyguardIndicationController {
+             mPowerPluggedIn = isPowerPluggedIn(status, isChargingOrFull);
+             mPowerCharged = status.isCharged();
+             mChargingWattage = status.maxChargingWattage;
++            refreshLiveChargingTelemetry();
+             mChargingSpeed = status.getChargingSpeed(mContext);
++            // [mocha charging telemetry 2026-12-09] The health HAL on this board
++            // reports no charger capability, so mChargingWattage is 0 and every
++            // charger used to classify as CHARGING_UNKNOWN. Feed the measured
++            // power in so a PC USB port reads "charging slowly" while a real
++            // charger reads "charging fast/rapidly".
++            final long classificationWattageUw = mLiveChargerWattageUw > 0
++                    ? mLiveChargerWattageUw : mLiveChargingWattageUw;
++            if (mChargingWattage <= 0 && classificationWattageUw > 0) {
++                mChargingWattage = (int) Math.min(classificationWattageUw,
++                        Integer.MAX_VALUE);
++                final int slowThreshold = mContext.getResources().getInteger(
++                        com.android.settingslib.R.integer.config_chargingSlowlyThreshold);
++                final int fastThreshold = mContext.getResources().getInteger(
++                        com.android.settingslib.R.integer.config_chargingFastThreshold);
++                if (mChargingWattage < slowThreshold) {
++                    mChargingSpeed = BatteryStatus.CHARGING_SLOWLY;
++                } else if (mChargingWattage > fastThreshold) {
++                    mChargingSpeed = BatteryStatus.CHARGING_FAST;
++                } else {
++                    mChargingSpeed = BatteryStatus.CHARGING_REGULAR;
++                }
++            }
+             mChargingStatus = status.chargingStatus;
+             mBatteryLevel = status.level;
+             mBatteryPresent = status.present;
