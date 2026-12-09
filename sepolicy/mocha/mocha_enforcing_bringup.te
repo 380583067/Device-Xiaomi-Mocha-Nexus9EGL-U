@@ -17,14 +17,14 @@ set_prop(vendor_init, system_lmk_prop)
 # system_data_root_file until restorecon has relabelled it, so the removal needs
 # the permission on that label rather than on mocha_sns_pipes.
 allow system_server system_data_root_file:dir { read open getattr search unlink rmdir remove_name };
-allow system_server system_data_root_file:file { read open getattr unlink };
+allow system_server system_data_root_file:{ file fifo_file } { read open getattr unlink };
 
 # vendor_init stats /data/misc/phs while creating it; the directory is ours and
 # the stat is what the mkdir logic checks.
 allow vendor_init mocha_phs_data_file:dir { getattr search };
 
 # init relabels the sensor pipe directory after creating it.
-allow vendor_init mocha_sns_pipes:dir { read getattr setattr search };
+allow vendor_init mocha_sns_pipes:dir { read open getattr setattr search };
 
 # BootAnimation looks for theme assets under /data/local/tmp while the overlay
 # is being resolved. The lookup is optional and always fails on this build.
