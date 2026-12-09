@@ -12,8 +12,11 @@ base_system.mk sets persist.traced.enable=1 for every product, which keeps
 diff --git a/target/product/base_system.mk b/target/product/base_system.mk
 index 4bae34d..1a3e4af 100644
 --- a/target/product/base_system.mk
+diff --git a/target/product/base_system.mk b/target/product/base_system.mk
+index 4bae34d..a9ea28b 100644
+--- a/target/product/base_system.mk
 +++ b/target/product/base_system.mk
-@@ -516,7 +516,10 @@ PRODUCT_PACKAGES += etc_hosts
+@@ -516,7 +516,12 @@ PRODUCT_PACKAGES += etc_hosts
  PRODUCT_PACKAGES += init.zygote32.rc
  
  PRODUCT_SYSTEM_PROPERTIES += debug.atrace.tags.enableflags=0
