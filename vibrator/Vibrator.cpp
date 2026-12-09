@@ -37,12 +37,27 @@ constexpr char kEnableNode[] = "/sys/class/timed_output/vibrator/enable";
 constexpr char kStrengthNode[] = "/sys/vibrator/pwmvalue";
 constexpr int32_t kMaxStrength = 127;  // DRV2604 RTP range is 0..127
 
-// Effect lengths are what the framework expects for a tap; keep them in the
-// same ballpark as the hardware timed-out pulses the old HIDL HAL produced.
-constexpr int32_t kClickMs = 10;
-constexpr int32_t kTickMs = 5;
-constexpr int32_t kDoubleClickMs = 20;
-constexpr int32_t kHeavyClickMs = 15;
+// [mocha 2026-12-09] The framework passes the user's touch-feedback intensity
+// down as an EffectStrength, coming from Settings > Sound > Vibration intensity
+// (Settings.System.HAPTIC_FEEDBACK_INTENSITY, four steps). This HAL used to
+// accept that argument only to validate it and then always program the maximum,
+// so moving the slider in Settings changed nothing on the motor. Map the three
+// levels onto the DRV2604 RTP range: the LRA is already running at the top of
+// what it can do, so scale the whole range rather than only the top third.
+constexpr int32_t kStrengthLight = 45;
+constexpr int32_t kStrengthMedium = 85;
+constexpr int32_t kStrengthStrong = kMaxStrength;
+
+// [mocha 2026-12-09] The DRV2604 drives a Bluecom LRA through the Immersion
+// TSPDRV stack with SKIP_LRA_AUTOCAL, so the motor needs a noticeable ramp-up
+// before it produces any real motion. The old values (10/5/20/15 ms) were short
+// enough that the armature barely started moving - feedback was there but "very
+// weak, almost imperceptible" on hardware. Give each effect enough time to
+// reach full travel while staying close to a tap.
+constexpr int32_t kClickMs = 30;
+constexpr int32_t kTickMs = 15;
+constexpr int32_t kDoubleClickMs = 50;
+constexpr int32_t kHeavyClickMs = 45;
 
 bool nodeWritable(const char* path) {
     return access(path, W_OK) == 0;
@@ -69,14 +84,17 @@ bool Vibrator::writeNode(const char* path, int32_t value) const {
     return written == len;
 }
 
-bool Vibrator::writeDuration(int32_t durationMs) const {
+bool Vibrator::writeDuration(int32_t durationMs, int32_t strength) const {
     if (!mNodeWritable) return false;
 
     // Program the amplitude first: the driver copies it into the chip on the
-    // pulse that follows, and a zero amplitude produces no motion at all.
-    bool strengthOk = writeNode(kStrengthNode, kMaxStrength);
-    LOG(INFO) << "writeDuration " << durationMs << "ms strength="
-              << (strengthOk ? "ok" : "FAILED");
+    // pulse that follows, and a zero amplitude produces no motion at all. A
+    // zero duration is a stop request, so leave the amplitude alone there.
+    if (durationMs > 0) {
+        bool strengthOk = writeNode(kStrengthNode, strength);
+        LOG(INFO) << "writeDuration " << durationMs << "ms strength=" << strength
+                  << (strengthOk ? "" : " (write failed)");
+    }
 
     int fd = open(kEnableNode, O_WRONLY | O_CLOEXEC);
     if (fd < 0) {
@@ -97,15 +115,17 @@ bool Vibrator::writeDuration(int32_t durationMs) const {
 }
 
 ndk::ScopedAStatus Vibrator::getCapabilities(int32_t* _aidl_return) {
-    // Duration-only vibration: the kernel times the pulse, the strength node
-    // is read-only and there is no composition engine behind the motor.
+    // Duration-only vibration: the kernel times the pulse and RTP mode has no
+    // composition engine. Amplitude is still honoured per effect, through the
+    // EffectStrength that perform() receives, so no extra capability is needed
+    // here - advertising one would change how the framework builds requests.
     *_aidl_return = IVibrator::CAP_ON_CALLBACK;
     if (!mNodeWritable) *_aidl_return = 0;
     return ndk::ScopedAStatus::ok();
 }
 
 ndk::ScopedAStatus Vibrator::off() {
-    if (!writeDuration(0)) {
+    if (!writeDuration(0, kMaxStrength)) {
         return ndk::ScopedAStatus::fromServiceSpecificError(1);
     }
     return ndk::ScopedAStatus::ok();
@@ -116,7 +136,7 @@ ndk::ScopedAStatus Vibrator::on(int32_t timeoutMs,
     if (timeoutMs <= 0) {
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
-    if (!writeDuration(timeoutMs)) {
+    if (!writeDuration(timeoutMs, kMaxStrength)) {
         return ndk::ScopedAStatus::fromServiceSpecificError(1);
     }
     if (callback) {
@@ -148,16 +168,22 @@ ndk::ScopedAStatus Vibrator::perform(Effect effect, EffectStrength strength,
             return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     }
 
+    int32_t amplitude;
     switch (strength) {
         case EffectStrength::LIGHT:
+            amplitude = kStrengthLight;
+            break;
         case EffectStrength::MEDIUM:
+            amplitude = kStrengthMedium;
+            break;
         case EffectStrength::STRONG:
+            amplitude = kStrengthStrong;
             break;
         default:
             return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
 
-    if (!writeDuration(durationMs)) {
+    if (!writeDuration(durationMs, amplitude)) {
         return ndk::ScopedAStatus::fromServiceSpecificError(1);
     }
     if (callback) {

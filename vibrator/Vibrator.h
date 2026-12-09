@@ -71,7 +71,7 @@ class Vibrator : public BnVibrator {
 
   private:
     // Writes the countdown in ms; 0 stops the motor.
-    bool writeDuration(int32_t durationMs) const;
+    bool writeDuration(int32_t durationMs, int32_t strength) const;
     bool writeNode(const char* path, int32_t value) const;
 
     const bool mNodeWritable;

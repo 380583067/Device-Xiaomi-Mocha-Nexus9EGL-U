@@ -1,0 +1,7 @@
+# [mocha 2026-12-09] The media scanner walks /data/cache while indexing, and
+# recovery leaves its working directory there, so MediaProvider ends up probing
+# /data/cache/recovery. Reading it is correctly denied - recovery's tmpfs is not
+# media - but the probe runs on every scan, which floods the audit log and, once
+# the build moves to enforcing, would show up as a recurring denial for an
+# operation whose failure is already handled. Keep the denial, stop auditing it.
+dontaudit mediaprovider cache_recovery_file:dir { open read getattr search };
