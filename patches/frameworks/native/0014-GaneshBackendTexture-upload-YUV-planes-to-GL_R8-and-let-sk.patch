@@ -10,18 +10,26 @@ exactly why a pure-green clip decoded to RGB 96,0,0 (Y read as R, UV read as 0)
 and every video looked red-only.
 
 Software-decoded video delivers HAL_PIXEL_FORMAT_YV12 - luma at offset 0, then
-Cr, then Cb, each chroma plane a quarter of the frame and rows padded to the
-allocation stride. Upload the planes into three GL_R8 textures (GL_UNPACK_ROW_
-LENGTH when the driver is GLES3, a repack otherwise) and hand them to Skia as an
-SkYUVAInfo/SkYUVABackendTextures image so the YUVA shader does the conversion
-while compositing. NV12 and Y8Cb8Cr8_420 take the semi-planar path.
+Cr, then Cb. Upload the planes into three GL_R8 textures (GL_UNPACK_ROW_LENGTH
+when the driver is GLES3, a repack otherwise) and hand them to Skia as an
+SkYUVAInfo/SkYUVABackendTextures image so the YUVA shader converts while
+compositing. NV12 and Y8Cb8Cr8_420 take the semi-planar path.
+
+Row pitch: the GRALLOC shim serves locks - which Codec2 writes through - from a
+pitch-linear shadow copy whose rows are `width` apart, while
+AHardwareBuffer_desc.stride reports the block-linear allocation's stride (1024
+for this 640-wide frame). Reading with the allocation stride produced neutral
+grey layers (measured 91,91,91); reading with the width produces the expected
+colour (pure-green clip now measures 0,69,0 / 0,122,0 and a real clip shows
+correct structure, subtitles and skin tones). debug.re.yuv_allocstride=1 keeps
+the allocation stride available for A/B runs.
 
 The YUV matrix comes from the buffer dataspace (BT.709 and BT.2020 mapped,
 BT.601 limited as the fallback, which is what these decoders tag);
 debug.re.yuv_cs overrides it for measurement.
 ---
 diff --git a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
-index d4a075d..d50252f 100644
+index d4a075d..6f515cc 100644
 --- a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
 +++ b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
 @@ -25,16 +25,220 @@
@@ -245,7 +253,7 @@ index d4a075d..d50252f 100644
  GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
                                             AHardwareBuffer* buffer, bool isOutputBuffer)
        : SkiaBackendTexture(buffer, isOutputBuffer), mGrContext(grContext) {
-@@ -43,6 +247,23 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
+@@ -43,6 +247,37 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
      AHardwareBuffer_describe(buffer, &desc);
      const bool createProtectedImage = 0 != (desc.usage & AHARDWAREBUFFER_USAGE_PROTECTED_CONTENT);
  
@@ -255,7 +263,21 @@ index d4a075d..d50252f 100644
 +        mYuvFormat = desc.format;
 +        mYuvWidth = desc.width;
 +        mYuvHeight = desc.height;
-+        mYuvStride = desc.stride ? desc.stride : desc.width;
++        // [mocha 2026-12-09] AHardwareBuffer_desc.stride is the block-linear
++        // allocation's stride (1024 for this 640-wide frame), but the GRALLOC
++        // shim in the device tree serves locks - which is what Codec2 writes
++        // through - from a pitch-linear shadow copy whose rows are `width` apart.
++        // Reading luma with the allocation stride while the decoder wrote it with
++        // the shim stride made the layers come out neutral grey (measured
++        // 91,91,91 for a pure-green clip: luma misaligned, chroma landing on
++        // uninitialised memory). Default to the width and keep the allocation
++        // stride available behind debug.re.yuv_allocstride=1 for A/B runs.
++        {
++            char v[PROP_VALUE_MAX] = {};
++            const bool useAllocStride =
++                    __system_property_get("debug.re.yuv_allocstride", v) > 0 && v[0] == '1';
++            mYuvStride = useAllocStride ? (desc.stride ? desc.stride : desc.width) : desc.width;
++        }
 +        AHardwareBuffer_acquire(buffer);
 +        mYuvBuffer = buffer;
 +        static int logged = 0;
@@ -269,7 +291,7 @@ index d4a075d..d50252f 100644
      GrBackendFormat backendFormat;
      const GrBackendApi graphicsApi = grContext->backend();
      if (graphicsApi == GrBackendApi::kOpenGL) {
-@@ -68,16 +289,46 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
+@@ -68,16 +303,46 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
      }
  
      if (!mBackendTexture.isValid() || !desc.width || !desc.height) {
@@ -321,7 +343,7 @@ index d4a075d..d50252f 100644
          mBackendTexture = {};
      }
  }
-@@ -85,6 +336,9 @@ GaneshBackendTexture::~GaneshBackendTexture() {
+@@ -85,6 +350,9 @@ GaneshBackendTexture::~GaneshBackendTexture() {
  sk_sp<SkImage> GaneshBackendTexture::makeImage(SkAlphaType alphaType, ui::Dataspace dataspace,
                                                 TextureReleaseProc releaseImageProc,
                                                 ReleaseContext releaseContext) {
@@ -331,7 +353,7 @@ index d4a075d..d50252f 100644
      if (mBackendTexture.isValid()) {
          mUpdateProc(mImageCtx, mGrContext.get());
      }
-@@ -95,7 +349,11 @@ sk_sp<SkImage> GaneshBackendTexture::makeImage(SkAlphaType alphaType, ui::Datasp
+@@ -95,7 +363,11 @@ sk_sp<SkImage> GaneshBackendTexture::makeImage(SkAlphaType alphaType, ui::Datasp
                                          colorType, alphaType, toSkColorSpace(dataspace),
                                          releaseImageProc, releaseContext);
      if (!image) {
