@@ -84,6 +84,16 @@ ro.sf.use_hwc_vsync=1
 # effective from the very first frame).
 persist.sf.force_gpu_composition=false
 
+# [mocha 2026-12-09] Keep the two-pane (secondary menu) Settings layout on this
+# 1536x2048 tablet. Settings only builds the split layout when
+# ActivityEmbeddingUtils.SHOULD_ENABLE_LARGE_SCREEN_OPTIMIZATION is true, and
+# that reads persist.settings.large_screen_opt.enabled (default false). The
+# screen already satisfies both thresholds (sw 756dp > config_activity_embed_
+# split_min_sw_dp 600, current width 756dp > split_min_cur_dp 720) and
+# SETTINGS_SUPPORT_LARGE_SCREEN defaults to true, so this one property decides
+# whether sub-pages open beside the list or replace it full screen.
+persist.settings.large_screen_opt.enabled=1
+
 # [mocha 2026-12-07] This is a 2014 Tegra K1 board. The Bluetooth patchram
 # download over the shared Broadcom UART needs 3.4 s on a quiet boot, which is
 # already past the gd stack's 3 s default start timeout (stack.cc
