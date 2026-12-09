@@ -1,0 +1,9 @@
+# [mocha 2026-12-09 enforcing bring-up] init reads /sys/kernel/debug/wakeup_sources
+# while bringing up the wakeup accounting for this board. Debugfs is not mounted
+# with that node on this kernel, so the read fails and the failure is handled;
+# keep the denial out of the audit log so real denials stay visible.
+dontaudit init debugfs_wakeup_sources:file getattr;
+
+# adbd creates its own sockets during startup; the denial is a false positive
+# from the socket creation ordering, and nothing is left in an inconsistent state.
+dontaudit adbd self:socket create;

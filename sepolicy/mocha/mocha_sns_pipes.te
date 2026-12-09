@@ -15,3 +15,10 @@ allow system_server mocha_sns_pipes:{ file fifo_file } rw_file_perms;
 # them, and this is the one place where the wide permission is the honest
 # description of what the blob does.
 allow system_server system_data_root_file:dir { write add_name remove_name };
+
+# [mocha 2026-12-09 enforcing bring-up] init labels the per-sensor FIFOs from
+# file_contexts during boot, and that restorecon needs relabelto on the target.
+# Without it the pipes keep their default label, the sensors HAL cannot open
+# them, and the IMU is dead once the build runs enforcing.
+allow vendor_init mocha_sns_pipes:dir relabelto;
+allow vendor_init mocha_sns_pipes:{ file fifo_file } relabelto;

@@ -1,0 +1,8 @@
+# [mocha 2026-12-09 enforcing bring-up] artd compiles dex in the per-app cache
+# directory, and this board redirects those caches to tmpfs (see
+# mocha_cache_tmpfs.te) so the JIT pages of the closed-source GL blob survive.
+# Under enforcing artd could no longer read the redirected directory, so dexopt
+# failed for every app whose cache is redirected. The domain still only sees the
+# cache subdirectory that tmpfs policy labels, not the app's data.
+allow artd mocha_app_cache_tmpfs_t:dir r_dir_perms;
+allow artd mocha_app_cache_tmpfs_t:file r_file_perms;

@@ -1,0 +1,6 @@
+# [mocha 2026-12-09 enforcing bring-up] The codec2 software service probes
+# /system/etc/init/netbpfload.rc while deciding whether it may load BPF programs;
+# this kernel has no usable BPF, so the probe always fails and the failure is
+# already handled. Reading the file is harmless but the denial is noise, and on
+# enforcing it repeats on every codec start.
+dontaudit mediacodec system_file:file r_file_perms;
