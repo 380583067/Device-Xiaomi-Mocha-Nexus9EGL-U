@@ -1,20 +1,25 @@
 From: mocha <build@local>
-Subject: [PATCH] codec2: report the real gralloc YUV geometry and add a byte probe
+Subject: [PATCH] codec2: use the lockYCbCr plane view, not the allocation stride
 
-The vendor hands out padded YUV allocations (luma stride rounded up to 512) but
-lockYCbCr reports unpadded geometry, so a decoder writing the reported layout
-put chroma inside the luma plane and every decoded frame came out red. Use the
-handle stride for luma, keep the chroma step, and expose debug.mocha.yuv.{mode,
-ystride,cstride,chromaoff} so the layout can be settled on a running device.
+The GRALLOC shim in the device tree synthesises the plane view for YUV buffers
+the vendor blob refuses to lock (NvGrLock_ycbcr returns -22 for
+YCbCr_420_888/YV12 with "Attempting to lock buffer with format 0x100"), and that
+view describes the vendor's pitch-linear shadow copy (ystride = width), not the
+block-linear allocation whose stride the mapper returns (1024 for a 640-wide
+frame).
 
-Also add debug.mocha.yuv.dump: when set to a small number the allocator writes
-that many raw allocations to /data/tombstones/yuv_<w>x<h>_<n>.bin with a .txt
-sidecar recording both geometries, so the real layout can be inspected offline
-instead of guessed. The path sits in /data/tombstones because that is the only
-location the mediaswcodec domain may write to on this board.
+Using the allocation stride made the decoder write luma rows 1024 bytes apart
+while RenderEngine/EGL read them 640 apart through the same shim view, so chroma
+landed hundreds of kilobytes away from where it was read and every decoded frame
+came out flat red (measured RGB 96,0,0 for a pure-green clip). Trust the
+lockYCbCr geometry.
+
+debug.mocha.yuv.uselock=0 restores the old behaviour for A/B runs, and the
+explicit ystride/cstride overrides still win. debug.mocha.yuv.dump writes raw
+allocations to /data/tombstones for offline inspection.
 ---
 diff --git a/media/codec2/vndk/C2AllocatorGralloc.cpp b/media/codec2/vndk/C2AllocatorGralloc.cpp
-index 9dbd01f..5631fe6 100644
+index 9dbd01f..d48a9c4 100644
 --- a/media/codec2/vndk/C2AllocatorGralloc.cpp
 +++ b/media/codec2/vndk/C2AllocatorGralloc.cpp
 @@ -30,6 +30,7 @@
@@ -25,7 +30,7 @@ index 9dbd01f..5631fe6 100644
  #include <drm/drm_fourcc.h>
  #include <gralloctypes/Gralloc4.h>
  #include <hardware/gralloc.h>
-@@ -673,16 +674,142 @@ static c2_status_t PopulatePlaneLayout(
+@@ -673,16 +674,159 @@ static c2_status_t PopulatePlaneLayout(
                  return C2_CORRUPTED;
              }
  
@@ -62,7 +67,24 @@ index 9dbd01f..5631fe6 100644
 +            uint8_t *const yBase = (uint8_t *)ycbcrLayout.y;
 +
 +            char prop[PROPERTY_VALUE_MAX];
-+            uint32_t yStride = (stride > 0) ? stride : (uint32_t)ycbcrLayout.ystride;
++            // [mocha 2026-12-09 video chroma] Use what lockYCbCr reported, not the
++            // allocation stride. The GRALLOC shim in the device tree synthesises
++            // the plane view for buffers the vendor blob refuses to lock_ycbcr
++            // (NvGrLock_ycbcr returns -22 for YCbCr_420_888/YV12), and that view
++            // describes the vendor's *pitch-linear shadow copy* (ystride = width),
++            // not the block-linear allocation whose stride the mapper returns
++            // (1024 for a 640-wide frame). Taking the allocation stride made the
++            // decoder write luma rows 1024 bytes apart while every other shim
++            // user - RenderEngine/EGL - read them 640 apart, so chroma landed
++            // hundreds of kilobytes away and every frame decoded to flat red
++            // (measured RGB 96,0,0 for a pure-green clip).
++            //
++            // debug.mocha.yuv.uselock=0 restores the old behaviour for A/B runs,
++            // and the explicit ystride/cstride overrides still win.
++            property_get("debug.mocha.yuv.uselock", prop, "1");
++            const bool useLockStride = atoi(prop) != 0;
++            uint32_t yStride = (useLockStride || stride == 0)
++                    ? (uint32_t)ycbcrLayout.ystride : stride;
 +            uint32_t cStride = yStride / 2;
 +            property_get("debug.mocha.yuv.ystride", prop, "0");
 +            if (atoi(prop) > 0) {
@@ -174,7 +196,7 @@ index 9dbd01f..5631fe6 100644
                  1,                              // mColSampling
                  1,                              // mRowSampling
                  8,                              // allocatedDepth
-@@ -693,30 +820,30 @@ static c2_status_t PopulatePlaneLayout(
+@@ -693,30 +837,30 @@ static c2_status_t PopulatePlaneLayout(
                  0,                              // offset
              };
              layout->planes[C2PlanarLayout::PLANE_U] = {
