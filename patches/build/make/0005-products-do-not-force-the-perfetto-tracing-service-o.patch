@@ -18,9 +18,11 @@ index 4bae34d..1a3e4af 100644
  
  PRODUCT_SYSTEM_PROPERTIES += debug.atrace.tags.enableflags=0
 -PRODUCT_SYSTEM_PROPERTIES += persist.traced.enable=1
-+# [mocha 2026-12-05] 不强制开启 perfetto 追踪服务。traced/traced_probes 会常驻
-+# （2GB 板子上两者合计约 40MB）以便随时抓取，本设备发行体验并不需要。
-+# 需要追踪时仍可用 setprop persist.traced.enable 1 打开；设备树里设为 0。
++# [mocha 2026-12-05] Do not force the perfetto tracing services on. traced and
++# traced_probes then stay resident (about 40 MB together on this 2 GB board) so
++# a trace can always be captured, which a shipping build does not need.
++# Tracing is still one setprop away: persist.traced.enable 1. The device tree
++# keeps it at 0.
 +# PRODUCT_SYSTEM_PROPERTIES += persist.traced.enable=1
  PRODUCT_SYSTEM_PROPERTIES += ro.surface_flinger.game_default_frame_rate_override=60
  
