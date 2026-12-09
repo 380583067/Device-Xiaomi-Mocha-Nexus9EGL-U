@@ -261,10 +261,22 @@ on property:sys.boot_completed=1
 # Watch service: re-applies the cache tmpfs whenever the user-unlock CE
 # remount clears it (a boot_completed one-shot exec is not enough - the
 # remount happens after boot completes and wipes the mount).
-service mocha_cache_tmpfs /system/bin/mocha_cache_tmpfsd --watch
-    class late_start
-    user root
-    group root
+# [mocha 2026-12-09 enforcing] DISABLED. mocha_cache_tmpfs.te documents that the
+# overlay only behaves correctly while the build runs permissive: the root of a
+# tmpfs mount is labelled tmpfs/mocha_app_cache_tmpfs_t rather than
+# app_data_file, the kernel here has no rootcontext= mount option, and ART's
+# JitCodeCache::Reserve() then aborts system_server with
+# "Checked call failed for Cache +W: Permission denied" on every boot once the
+# policy is enforcing - a crash loop that no reboot recovers from. Enforcing is
+# the priority, so the overlay stays off; the GL shader-JIT crashes it was
+# working around are a separate problem that needs a relabelled directory
+# rather than a tmpfs over app caches.
+#
+# To re-enable (permissive builds only): uncomment the block below.
+#service mocha_cache_tmpfs /system/bin/mocha_cache_tmpfsd --watch
+#    class late_start
+#    user root
+#    group root
 
 # [BT audio 2026-12-02] A2DP playback must survive the screen going off.
 #

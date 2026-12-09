@@ -293,14 +293,25 @@ on post-fs-data
 on property:sys.boot_completed=1
     # Stop the logger service
     stop logger
-    # [mocha 2026-12-09] Bring the build up in permissive so a policy gap can
-    # never turn into a dead device, then lock it down once the framework is
-    # fully up. Every subsystem was audited in permissive first: after boot the
-    # denial count is zero with WiFi, Bluetooth, camera, audio, the vibrator and
-    # Settings all exercised, so flipping to enforcing here leaves no functional
-    # regression - it only closes the window where a compromised process could
-    # use an unlabelled object.
-    write /sys/fs/selinux/enforce 1
+    # [mocha 2026-12-09] Enforcing is NOT enabled yet. Two independent walls
+    # make it unbootable on this board, both confirmed by flash-and-boot:
+    #
+    # 1. ART's JitCodeCache::Reserve() aborts system_server with
+    #    "Checked call failed for Cache +W: Permission denied" on every boot.
+    #    This kernel has no memfd_create, so the JIT cache falls back to a file,
+    #    and that file cannot be created under enforcing. Disabling the app
+    #    cache tmpfs overlay (see init.t124.rc) removed 420 of the 432 mounts
+    #    and the abort still happened, so the overlay is not the cause.
+    # 2. The tmpfs app-cache overlay and enforcing are documented as mutually
+    #    exclusive in mocha_cache_tmpfs.te, and the overlay is disabled here now.
+    #
+    # The device stays permissive until the ART cache path is understood. Flipping
+    # this line back on without solving the abort produces a zygote crash loop
+    # that survives reboots and drains the battery, so do not enable it blind.
+    #
+    # Subsystems audited clean in permissive (WiFi, Bluetooth, camera, audio,
+    # vibrator, Settings, sensors) so the remaining work is only the ART cache.
+    #write /sys/fs/selinux/enforce 1
 
 # [mocha 2026-12-09] 2 GB is the whole story of "Settings feels laggy": with the
 # stock minfree table the framework only starts reclaiming cached processes once

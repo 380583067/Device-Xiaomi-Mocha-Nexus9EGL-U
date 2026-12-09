@@ -4,5 +4,8 @@
 # Under enforcing artd could no longer read the redirected directory, so dexopt
 # failed for every app whose cache is redirected. The domain still only sees the
 # cache subdirectory that tmpfs policy labels, not the app's data.
-allow artd mocha_app_cache_tmpfs_t:dir r_dir_perms;
-allow artd mocha_app_cache_tmpfs_t:file r_file_perms;
+# artd both compiles into and cleans up these caches, so it needs write as well
+# as read: with only r_dir_perms the ART runtime aborted the whole system_server
+# at boot with "Checked call failed for Cache +W: Permission denied".
+allow artd mocha_app_cache_tmpfs_t:dir rw_dir_perms;
+allow artd mocha_app_cache_tmpfs_t:file rw_file_perms;
