@@ -1,0 +1,31 @@
+# [mocha 2026-12-09 enforcing bring-up] Rules needed by the two init actions this
+# device adds and by the sensor pipe teardown, all found while auditing the first
+# enforcing boot.
+
+# init.tegra.rc raises these from a `on property:sys.boot_completed=1` block, so
+# they run in vendor_init's context rather than init's:
+#   - write /sys/fs/selinux/enforce 1  (the permissive -> enforcing switch)
+#   - setprop sys.lmk.minfree_levels   (the cached-app reclaim thresholds)
+# Without them the switch and the tuning are both silently dropped under
+# enforcing, which is exactly what the first enforcing boot showed.
+allow vendor_init selinuxfs:file write;
+allow vendor_init kernel:security setenforce;
+set_prop(vendor_init, system_lmk_prop)
+
+# The sensors HAL is a passthrough one, so it is system_server that removes the
+# old FIFO directory before recreating it. The directory itself carries
+# system_data_root_file until restorecon has relabelled it, so the removal needs
+# the permission on that label rather than on mocha_sns_pipes.
+allow system_server system_data_root_file:dir { read open getattr search unlink rmdir remove_name };
+allow system_server system_data_root_file:file { read open getattr unlink };
+
+# vendor_init stats /data/misc/phs while creating it; the directory is ours and
+# the stat is what the mkdir logic checks.
+allow vendor_init mocha_phs_data_file:dir { getattr search };
+
+# init relabels the sensor pipe directory after creating it.
+allow vendor_init mocha_sns_pipes:dir { read getattr setattr search };
+
+# BootAnimation looks for theme assets under /data/local/tmp while the overlay
+# is being resolved. The lookup is optional and always fails on this build.
+dontaudit bootanim shell_data_file:dir search;
