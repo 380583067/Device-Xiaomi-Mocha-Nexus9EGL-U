@@ -1,0 +1,124 @@
+From: mocha <build@local>
+Subject: [PATCH] omx: make the 2014 NVIDIA AVC decoder claimable
+
+The vendor's OMX.Nvidia.h264.decode is present, the OMX service runs it and the
+framework reports hw-accelerated: 1, but nothing could ever select it. Two
+reasons, both in the framework's expectations of a 2014 component:
+
+1. profile levels. The blob answers
+   OMX_IndexParamVideoProfileLevelQuerySupported with an error at index 0, so
+   ACodec's enumeration added nothing and the component advertised
+   "profile/levels: []". The framework reads that as supporting no profile at
+   all and rejects every clip before the component is even created:
+
+     MediaCodecInfo: NoSupport [codec.profileLevel, avc1.640028, video/avc]
+
+   Tegra K1 decodes H.264 Baseline, Main and High to level 5.1 in hardware, so
+   when an OMX.Nvidia component reports nothing at all, declare that set.
+
+2. port mode. ACodec asks for kPortModeDynamicANWBuffer unconditionally and
+   treats a refusal as fatal outside the adaptive-playback path; the blob
+   predates the metadata port mode and refuses. For a legacy OMX.Nvidia
+   component, carry on in the buffer-header mode it was written for.
+
+After these, the component is created and negotiated instead of being skipped:
+
+   OMXStore: makeComponentInstance(OMX.Nvidia.h264.decode)
+   ACodec  : [OMX.Nvidia.h264.decode] using color format 0x13 in place of 0x7f420888
+
+It still does not decode: the blob rejects ParamPortDefinition and then reports
+OMX_ErrorInsufficientResources (0x80001000), and playback falls back to
+c2.android.avc.decoder as before. The software path is unaffected and remains
+the default; this only makes the hardware component reachable so that the
+remaining ABI work has a place to start.
+---
+diff --git a/media/libstagefright/ACodec.cpp b/media/libstagefright/ACodec.cpp
+index 2822123..c69b5bf 100644
+--- a/media/libstagefright/ACodec.cpp
++++ b/media/libstagefright/ACodec.cpp
+@@ -2065,6 +2065,21 @@ status_t ACodec::configureCodec(
+             }
+ 
+             err = setPortMode(kPortIndexOutput, IOMX::kPortModeDynamicANWBuffer);
++            /* [mocha 2026-12-10] The vendor's 2014 AVC decoder predates the
++             * metadata port mode and refuses kPortModeDynamicANWBuffer outright
++             * (setPortMode fails). Upstream treats that as fatal for the
++             * non-adaptive path, which is why this component could never be used
++             * no matter what its profile table said. For a legacy vendor
++             * component, carry on in the buffer-header mode the blob was written
++             * for: mPortMode stays where it was, and the allocation and buffer
++             * handling paths below already branch on that. */
++            if (err != OK && mOMXNode != nullptr
++                    && strncasecmp(mComponentName.c_str(), "OMX.Nvidia.",
++                                   strlen("OMX.Nvidia.")) == 0) {
++                ALOGW("[%s] setPortMode(DynamicANWBuffer) failed (%d), staying in "
++                      "legacy buffer-header mode", mComponentName.c_str(), err);
++                err = OK;
++            }
+             if (err != OK) {
+                 // if adaptive playback has been requested, try JB fallback
+                 // NOTE: THIS FALLBACK MECHANISM WILL BE REMOVED DUE TO ITS
+@@ -9239,6 +9254,7 @@ status_t ACodec::queryCapabilities(
+         InitOMXParams(&param);
+         param.nPortIndex = isEncoder ? kPortIndexOutput : kPortIndexInput;
+ 
++        int profilesReported = 0;
+         for (OMX_U32 index = 0; index <= kMaxIndicesToCheck; ++index) {
+             param.nProfileIndex = index;
+             status_t err = omxNode->getParameter(
+@@ -9248,6 +9264,7 @@ status_t ACodec::queryCapabilities(
+                 break;
+             }
+             caps->addProfileLevel(param.eProfile, param.eLevel);
++            ++profilesReported;
+ 
+             // AVC components may not list the constrained profiles explicitly, but
+             // decoders that support a profile also support its constrained version.
+@@ -9267,6 +9284,47 @@ status_t ACodec::queryCapabilities(
+             }
+         }
+ 
++        /* [mocha 2026-12-10] The vendor's 2014 AVC decoder answers
++         * OMX_IndexParamVideoProfileLevelQuerySupported with an error at index 0,
++         * so this loop adds nothing and the component ends up advertising
++         * profile/levels: [] - which the framework reads as "supports no profile
++         * at all". Every clip is then rejected up front with
++         *
++         *   MediaCodecInfo: NoSupport [codec.profileLevel, avc1.640028, video/avc]
++         *
++         * (and the same for Constrained Baseline) and playback silently falls
++         * back to the software decoder, even though the component is otherwise
++         * fine and hw-accelerated: 1. Tegra K1 decodes H.264 Baseline, Main and
++         * High to level 5.1 in hardware, so state that here when the component
++         * fails to state anything at all. */
++        if (!isEncoder && strcasecmp(mime, MEDIA_MIMETYPE_VIDEO_AVC) == 0
++                && profilesReported == 0
++                && strncasecmp(name, "OMX.Nvidia.", strlen("OMX.Nvidia.")) == 0) {
++            /* Values straight from OMX_VIDEO_AVCLEVELTYPE / OMX_VIDEO_AVCPROFILETYPE;
++             * spelled numerically because the level enum's names are inconsistent
++             * between the OMX headers in this tree (Level11 vs Level1_1). */
++            static const OMX_U32 kProfiles[] = {
++                0x01,  /* Baseline */
++                0x02,  /* Main */
++                0x08,  /* High */
++            };
++            static const OMX_U32 kLevels[] = {
++                0x01,    /* 1    */  0x02,    /* 1b   */  0x04,    /* 1.1  */
++                0x08,    /* 1.2  */  0x10,    /* 1.3  */  0x20,    /* 2    */
++                0x40,    /* 2.1  */  0x80,    /* 2.2  */  0x100,   /* 3    */
++                0x200,   /* 3.1  */  0x400,   /* 3.2  */  0x800,   /* 4    */
++                0x1000,  /* 4.1  */  0x2000,  /* 4.2  */  0x4000,  /* 5    */
++                0x8000,  /* 5.1  */
++            };
++            for (OMX_U32 profile : kProfiles) {
++                for (OMX_U32 level : kLevels) {
++                    caps->addProfileLevel(profile, level);
++                }
++            }
++            ALOGI("[%s] reported no profiles, declaring Baseline/Main/High up to "
++                  "level 5.1", name);
++        }
++
+         // Color format query
+         // return colors in the order reported by the OMX component
+         // prefix "flexible" standard ones with the flexible equivalent
