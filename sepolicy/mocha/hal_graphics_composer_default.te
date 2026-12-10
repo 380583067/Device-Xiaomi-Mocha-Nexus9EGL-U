@@ -14,3 +14,12 @@ allow hal_graphics_composer_default system_file:file r_file_perms;
 # the unlink path plus the directory and socket-file create side.
 allow hal_graphics_composer_default system_data_file:dir { search write add_name remove_name };
 allow hal_graphics_composer_default system_data_file:sock_file { create unlink };
+
+# [mocha 2026-12-10] The source-built HWC2 composer (device tree hwc2/, which
+# replaced the vendor HWC1 blob) drives the panel backlight itself instead of
+# leaving it to the blob's internal path, so it reads /sys/class/backlight and
+# the brightness node under it. Without this the composer starts, fails to read
+# the current brightness, and nothing is ever presented - the panel stays black
+# even though SurfaceFlinger reports a healthy display.
+allow hal_graphics_composer_default sysfs:dir r_dir_perms;
+allow hal_graphics_composer_default sysfs:file r_file_perms;

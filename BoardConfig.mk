@@ -298,8 +298,20 @@ SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += \
 # OMX adaptor references the old ABI symbol GraphicBuffer(ANativeWindowBuffer*,
 # bool), removed in Android 10+, so the shim must be preloaded to supply it or
 # hardware video decoding is unavailable.
+# [mocha 2026-12-10] The source-built HWC2 composer that was tried here is not
+# shipped. It loads and composites through the display controller (verified:
+# "Failed to test commit" 104 -> 0, composition efficiency 0 -> 0.79), but on
+# this kernel every frame costs about a second in its userspace path, so the
+# vendor HWC1 blob stays in place. The source lives on the lineageos-23-hwc2
+# branches together with the kernel side it needs (FLIP4 and
+# TEGRA_DC_EXT_SET_PROPOSED_BW_3); the kernel keeps those two entry points
+# because they are harmless here and are what a future attempt will need.
+#
+# What the exercise did leave behind, in system.prop: letting the composer take
+# the layers it can is worth keeping on - 28 ms median with 3.5 % janky frames
+# against 48 ms and 41.7 % when everything was forced through the GPU.
+
 TARGET_LD_SHIM_LIBS := \
-    /system/vendor/lib/hw/hwcomposer.tegra.so|libshims_ui.so \
     /system/vendor/lib/libnvcap_video.so|libshims_ui.so \
     /system/vendor/lib/libnvgr.so|libshim_atomic.so \
     /system/vendor/lib/libnvomxadaptor.so|libnvomxadaptor_shim.so \
