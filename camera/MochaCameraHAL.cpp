@@ -1584,6 +1584,21 @@ static int camera_device_configure_streams(const camera3_device_t *device, camer
                  * allocation takes the flexible YUV camera-write path (the shim allows it). */
                 stream->format = HAL_PIXEL_FORMAT_YCbCr_420_888;
                 stream->usage |= GRALLOC_USAGE_SW_WRITE_OFTEN;
+                /* [mocha 2026-12-10] Keep the encoder stream at the capture size.
+                 *
+                 * The pipeline captures at 1280x720 (the CPU ISP cannot do more at
+                 * rate), so a 1920x1080 encoder stream means every frame is scaled
+                 * up before being converted to YUV - the single most expensive step
+                 * in the path, and the measured recording rate was about four frames
+                 * a second. At the same size the conversion is a straight pass and
+                 * the recording is a native 720p stream instead of a 720p image
+                 * enlarged to 1080p, which is both faster and no less detailed. */
+                if (stream->width > 1280 || stream->height > 720) {
+                    ALOGI("encoder stream %ux%u clamped to 1280x720 (capture size)",
+                          stream->width, stream->height);
+                    stream->width = 1280;
+                    stream->height = 720;
+                }
                 /* [2026-11-22 recording 0 frames] YV12 + HW_VIDEO_ENCODER is refused by vendor
                  * gralloc (dequeue always -EINVAL, MediaRecorder never gets a keyframe and
                  * both OpenCamera and MediaRecorder produce nothing). The bit is only an
