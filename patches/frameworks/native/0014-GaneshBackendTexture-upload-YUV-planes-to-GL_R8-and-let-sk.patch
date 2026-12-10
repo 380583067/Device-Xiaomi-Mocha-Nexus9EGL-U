@@ -31,10 +31,10 @@ debug.re.yuv_cs overrides it for measurement.
 diff --git a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
 index d4a075d..6f515cc 100644
 diff --git a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
-index d4a075d..34b3190 100644
+index d4a075d..c60b70b 100644
 --- a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
 +++ b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
-@@ -25,16 +25,280 @@
+@@ -25,16 +25,285 @@
  #include <include/gpu/ganesh/gl/GrGLBackendSurface.h>
  #include <include/gpu/ganesh/vk/GrVkBackendSurface.h>
  #include <include/gpu/ganesh/vk/GrVkTypes.h>
@@ -47,6 +47,7 @@ index d4a075d..34b3190 100644
  #include <android/hardware_buffer.h>
  #include <common/trace.h>
 +#include <cutils/properties.h>
++#include <utils/Timers.h>
  #include <log/log_main.h>
  
 +#include <GLES3/gl3.h>
@@ -218,6 +219,16 @@ index d4a075d..34b3190 100644
 +        mYuvTexturesReady = true;
 +    }
 +
++    /* [mocha 2026-12-10] Remember what unit 0 had bound so it can be put back.
++     * The alternative was telling Ganesh its binding cache was stale
++     * (resetContext), which it is, but doing that once per frame is expensive
++     * enough to have been worth measuring: SurfaceFlinger was spending ~158 ms
++     * of CPU per 1080p video frame. Restoring the previous binding leaves
++     * Ganesh's cache correct without rebuilding anything. */
++    GLint prevTexture2D = 0;
++    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTexture2D);
++    const int64_t tUploadStart = systemTime(SYSTEM_TIME_MONOTONIC);
++
 +    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 +    const bool useRowLength = glSupportsUnpackRowLength();
 +    for (int i = 0; i < numPlanes; i++) {
@@ -242,43 +253,37 @@ index d4a075d..34b3190 100644
 +        }
 +    }
 +
-+    /* [mocha 2026-12-10] Plane dump for the "video shows stripes" chase.
-+     * debug.re.yuv_dump=1 writes the three planes, row-tight, to /data/local/tmp
-+     * once so the layout the GPU actually uploads can be decoded on the host and
-+     * compared with what the decoder was handed. */
-+    {
-+        char dv[PROP_VALUE_MAX] = {};
-+        static bool dumped = false;
-+        if (!dumped && __system_property_get("debug.re.yuv_dump", dv) > 0 && dv[0] == '1') {
-+            const char* names[3] = {"/data/local/tmp/yp0.raw", "/data/local/tmp/yp1.raw",
-+                                    "/data/local/tmp/yp2.raw"};
-+            for (int i = 0; i < numPlanes; i++) {
-+                FILE* fp = fopen(names[i], "we");
-+                if (fp == nullptr) continue;
-+                const size_t rowBytes =
-+                        static_cast<size_t>(planeWidth[i]) * (semiPlanar && i == 1 ? 2 : 1);
-+                for (int row = 0; row < planeHeight[i]; row++) {
-+                    fwrite(planeData[i] + static_cast<size_t>(row) * planeStride[i], 1,
-+                           rowBytes, fp);
-+                }
-+                fclose(fp);
-+            }
-+            FILE* mp = fopen("/data/local/tmp/yinfo.txt", "we");
-+            if (mp != nullptr) {
-+                fprintf(mp, "w=%d h=%d yStride=%u cStride=%u semi=%d fmt=%#x\n", width,
-+                        height, yStride, cStride, semiPlanar ? 1 : 0, mYuvFormat);
-+                fclose(mp);
-+            }
-+            dumped = true;
-+            ALOGI("YUV dump: %dx%d yStride=%u cStride=%u", width, height, yStride, cStride);
-+        }
-+    }
-+
 +    const GLenum glErr = glGetError();
 +    AHardwareBuffer_unlock(mYuvBuffer, nullptr);
 +    // Our raw GL calls bypassed Ganesh's state tracker; make it re-read the
 +    // bindings before it records anything.
-+    mGrContext->resetContext(kTextureBinding_GrGLBackendState);
++    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
++    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prevTexture2D));
++
++    /* [mocha 2026-12-10] debug.re.yuv_timing=1 reports what the plane upload
++     * costs. Measured that way on a 1920x1080 clip: 5.4-5.8 ms per frame, which
++     * is why the upload is not where the dropped frames come from - the software
++     * decoder is (~159 % CPU against 12 % for SurfaceFlinger). */
++    {
++        char tv[PROP_VALUE_MAX] = {};
++        static bool timing = false;
++        static bool timingKnown = false;
++        if (!timingKnown) {
++            timing = __system_property_get("debug.re.yuv_timing", tv) > 0 && tv[0] == '1';
++            timingKnown = true;
++        }
++        if (timing) {
++            static int64_t accumUs = 0;
++            static int frames = 0;
++            accumUs += (systemTime(SYSTEM_TIME_MONOTONIC) - tUploadStart) / 1000;
++            if (++frames >= 30) {
++                ALOGI("YUV upload %dx%d: %lld us/frame over %d frames", width, height,
++                      static_cast<long long>(accumUs / frames), frames);
++                frames = 0;
++                accumUs = 0;
++            }
++        }
++    }
 +
 +    if (glErr != GL_NO_ERROR) {
 +        ALOGE("YUV plane upload failed (%#x), skipping layer", glErr);
@@ -315,7 +320,7 @@ index d4a075d..34b3190 100644
  GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
                                             AHardwareBuffer* buffer, bool isOutputBuffer)
        : SkiaBackendTexture(buffer, isOutputBuffer), mGrContext(grContext) {
-@@ -43,6 +307,33 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
+@@ -43,6 +312,33 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
      AHardwareBuffer_describe(buffer, &desc);
      const bool createProtectedImage = 0 != (desc.usage & AHARDWAREBUFFER_USAGE_PROTECTED_CONTENT);
  
@@ -349,7 +354,7 @@ index d4a075d..34b3190 100644
      GrBackendFormat backendFormat;
      const GrBackendApi graphicsApi = grContext->backend();
      if (graphicsApi == GrBackendApi::kOpenGL) {
-@@ -68,16 +359,46 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
+@@ -68,16 +364,46 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
      }
  
      if (!mBackendTexture.isValid() || !desc.width || !desc.height) {
@@ -401,7 +406,7 @@ index d4a075d..34b3190 100644
          mBackendTexture = {};
      }
  }
-@@ -85,6 +406,9 @@ GaneshBackendTexture::~GaneshBackendTexture() {
+@@ -85,6 +411,9 @@ GaneshBackendTexture::~GaneshBackendTexture() {
  sk_sp<SkImage> GaneshBackendTexture::makeImage(SkAlphaType alphaType, ui::Dataspace dataspace,
                                                 TextureReleaseProc releaseImageProc,
                                                 ReleaseContext releaseContext) {
@@ -411,7 +416,7 @@ index d4a075d..34b3190 100644
      if (mBackendTexture.isValid()) {
          mUpdateProc(mImageCtx, mGrContext.get());
      }
-@@ -95,7 +419,11 @@ sk_sp<SkImage> GaneshBackendTexture::makeImage(SkAlphaType alphaType, ui::Datasp
+@@ -95,7 +424,11 @@ sk_sp<SkImage> GaneshBackendTexture::makeImage(SkAlphaType alphaType, ui::Datasp
                                          colorType, alphaType, toSkColorSpace(dataspace),
                                          releaseImageProc, releaseContext);
      if (!image) {
