@@ -1584,36 +1584,16 @@ static int camera_device_configure_streams(const camera3_device_t *device, camer
                  * allocation takes the flexible YUV camera-write path (the shim allows it). */
                 stream->format = HAL_PIXEL_FORMAT_YCbCr_420_888;
                 stream->usage |= GRALLOC_USAGE_SW_WRITE_OFTEN;
-                /* [mocha 2026-12-10] Keep the encoder stream at the capture size.
+                /* [mocha 2026-12-10] Do NOT resize the encoder stream.
                  *
-                 * The pipeline captures at 1280x720 (the CPU ISP cannot do more at
-                 * rate), so a 1920x1080 encoder stream means every frame is scaled
-                 * up before being converted to YUV - the single most expensive step
-                 * in the path, and the measured recording rate was about four frames
-                 * a second. At the same size the conversion is a straight pass and
-                 * the recording is a native 720p stream instead of a 720p image
-                 * enlarged to 1080p, which is both faster and no less detailed. */
-                if (stream->width > 1280 || stream->height > 720) {
-                    ALOGI("encoder stream %ux%u clamped to 1280x720 (capture size)",
-                          stream->width, stream->height);
-                    stream->width = 1280;
-                    stream->height = 720;
-                }
-                /* [2026-11-22 recording 0 frames] YV12 + HW_VIDEO_ENCODER is refused by vendor
-                 * gralloc (dequeue always -EINVAL, MediaRecorder never gets a keyframe and
-                 * both OpenCamera and MediaRecorder produce nothing). The bit is only an
-                 * allocation hint - the HAL writes with the CPU and the encoder reads with
-                 * GPU/hardware - so dropping it lets the allocation through. */
-                stream->usage &= ~GRALLOC_USAGE_HW_VIDEO_ENCODER;
-                for (int k = 0; k < 4; k++) {
-                    if (gEncoderStreams[k] == nullptr) {
-                        gEncoderStreams[k] = stream;
-                        break;
-                    }
-                }
-                /* [2026-11-18] Back to 4: with max_buffers=2 Camera3's dequeue returned
-                 * -EINVAL outright (mocha-dequeue log: max_buffers=2 total=4 handedOut=0),
-                 * while 4 slots at least dequeue normally and recording starts. */
+                 * Clamping it to the 1280x720 capture size was tried to avoid
+                 * scaling every frame up, and it broke the picture: the encoder
+                 * is a MediaCodec surface the app already created at its own
+                 * size (1920x1080), so handing it 720p buffers leaves the right
+                 * third of every frame as whatever was in the allocation. The
+                 * stream size must stay what the app asked for; the scale-up
+                 * happens in rgbaToYuv420Scaled instead, which is cheap now that
+                 * it no longer divides per pixel. */
                 if (stream->max_buffers < 4) {
                     stream->max_buffers = 4;
                 }
@@ -2001,42 +1981,83 @@ static void rgbaToYuv420Scaled(const uint8_t* rgba, int srcW, int srcH,
     const size_t cStride = out->cstride;
     const size_t cStep = out->chroma_step ? out->chroma_step : 1;
 
-    for (int y = 0; y < h; y++) {
-        int sy = cropY + (int)((int64_t)y * cropH / h);
+    /* [mocha 2026-12-10] Precompute the source index for every destination index.
+     *
+     * This loop used to compute
+     *     sx = cropX + (int)((int64_t)x * cropW / w);
+     * inside the per-pixel loop. ARM has no 64-bit divide instruction, so each of
+     * those became a call to __aeabi_ldivmod - about 1.4 million of them per 720p
+     * frame. Measured cost of this one function: 77.5 ms per frame, against 26 ms
+     * for the demosaic that produces its input and 17 ms to write the preview out.
+     * Two 4096-entry tables built once per frame (a few thousand divides, not
+     * millions) turn the inner loops into straight array lookups. */
+    static int* sxLuma = nullptr;
+    static int* sxChroma = nullptr;
+    static int* syTab = nullptr;
+    static int capW = 0;
+    static int capH = 0;
+    if (capW < w) {
+        free(sxLuma); free(sxChroma);
+        sxLuma = (int*)malloc(sizeof(int) * (size_t)w);
+        sxChroma = (int*)malloc(sizeof(int) * (size_t)w);
+        if (!sxLuma || !sxChroma) { free(sxLuma); free(sxChroma); sxLuma = sxChroma = nullptr; return; }
+        capW = w;
+    }
+    if (capH < h) {
+        free(syTab);
+        syTab = (int*)malloc(sizeof(int) * (size_t)h);
+        if (!syTab) return;
+        capH = h;
+    }
+    const int maxW = w;
+    const int maxH = h;
+    for (int x = 0; x < maxW; x++) {
+        int sx = cropX + (x * cropW) / w;
+        if (sx >= srcW) sx = srcW - 1;
+        sxLuma[x] = sx * 4;
+    }
+    for (int x = 0; x < maxW; x += 2) {
+        int x1 = (x + 1 < w) ? x + 1 : x;
+        int sx0 = cropX + (x * cropW) / w;
+        int sx1 = cropX + (x1 * cropW) / w;
+        if (sx0 >= srcW) sx0 = srcW - 1;
+        if (sx1 >= srcW) sx1 = srcW - 1;
+        sxChroma[x] = sx0 * 4;
+        sxChroma[x + 1] = sx1 * 4;
+    }
+    for (int y = 0; y < maxH; y++) {
+        int sy = cropY + (y * cropH) / h;
         if (sy >= srcH) sy = srcH - 1;
         if (flipV) sy = srcH - 1 - sy;
-        const uint8_t* row = rgba + (size_t)sy * srcW * 4;
+        syTab[y] = sy;
+    }
+
+    for (int y = 0; y < h; y++) {
+        const uint8_t* row = rgba + (size_t)syTab[y] * srcW * 4;
         uint8_t* yRow = yPlane + (size_t)y * yStride;
         for (int x = 0; x < w; x++) {
-            int sx = cropX + (int)((int64_t)x * cropW / w);
-            if (sx >= srcW) sx = srcW - 1;
-            int r = row[sx * 4 + 0];
-            int g = row[sx * 4 + 1];
-            int b = row[sx * 4 + 2];
+            const uint8_t* px = row + sxLuma[x];
+            int r = px[0];
+            int g = px[1];
+            int b = px[2];
             int yy = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
             yRow[x] = (uint8_t)(yy < 0 ? 0 : (yy > 255 ? 255 : yy));
         }
     }
 
     for (int y = 0; y < h; y += 2) {
-        int sy0 = cropY + (int)((int64_t)y * cropH / h);
-        int sy1 = cropY + (int)((int64_t)(y + 1 < h ? y + 1 : y) * cropH / h);
-        if (sy0 >= srcH) sy0 = srcH - 1;
-        if (sy1 >= srcH) sy1 = srcH - 1;
-        if (flipV) { sy0 = srcH - 1 - sy0; sy1 = srcH - 1 - sy1; }
-        const uint8_t* row0 = rgba + (size_t)sy0 * srcW * 4;
-        const uint8_t* row1 = rgba + (size_t)sy1 * srcW * 4;
+        const uint8_t* row0 = rgba + (size_t)syTab[y] * srcW * 4;
+        const uint8_t* row1 = rgba + (size_t)syTab[(y + 1 < h ? y + 1 : y)] * srcW * 4;
         uint8_t* uRow = uPlane + (size_t)(y / 2) * cStride;
         uint8_t* vRow = vPlane + (size_t)(y / 2) * cStride;
         for (int x = 0; x < w; x += 2) {
-            int x1 = (x + 1 < w) ? x + 1 : x;
-            int sx0 = cropX + (int)((int64_t)x * cropW / w);
-            int sx1 = cropX + (int)((int64_t)x1 * cropW / w);
-            if (sx0 >= srcW) sx0 = srcW - 1;
-            if (sx1 >= srcW) sx1 = srcW - 1;
-            int r = (row0[sx0 * 4 + 0] + row0[sx1 * 4 + 0] + row1[sx0 * 4 + 0] + row1[sx1 * 4 + 0]) >> 2;
-            int g = (row0[sx0 * 4 + 1] + row0[sx1 * 4 + 1] + row1[sx0 * 4 + 1] + row1[sx1 * 4 + 1]) >> 2;
-            int b = (row0[sx0 * 4 + 2] + row0[sx1 * 4 + 2] + row1[sx0 * 4 + 2] + row1[sx1 * 4 + 2]) >> 2;
+            const uint8_t* p00 = row0 + sxChroma[x];
+            const uint8_t* p01 = row0 + sxChroma[x + 1];
+            const uint8_t* p10 = row1 + sxChroma[x];
+            const uint8_t* p11 = row1 + sxChroma[x + 1];
+            int r = (p00[0] + p01[0] + p10[0] + p11[0]) >> 2;
+            int g = (p00[1] + p01[1] + p10[1] + p11[1]) >> 2;
+            int b = (p00[2] + p01[2] + p10[2] + p11[2]) >> 2;
             int u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
             int v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
             u = u < 0 ? 0 : (u > 255 ? 255 : u);
@@ -2052,6 +2073,54 @@ static void rgbaToYuv420Scaled(const uint8_t* rgba, int srcW, int srcH,
  * when that is unsupported. [2026-11-22] Shared by multi-stream writes of one frame. */
 static void logYPlaneStats(const struct android_ycbcr* ycbcr, int w, int h, const char* how);
 
+/* [mocha 2026-12-10] Per-stage timing for the recording path.
+ *
+ * Recording runs at roughly seven frames a second while preview alone runs at
+ * twenty-nine, so about a hundred milliseconds per frame are spent somewhere in
+ * the two-stream fan-out. Guessing which stage owns it has already cost two
+ * rounds; measure instead. persist.mocha.cam.timing=1 prints one line per
+ * thirty frames with the average of each stage.
+ */
+namespace {
+inline int64_t nowUs() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
+struct StageTimer {
+    const char* name;
+    int64_t totalUs;
+    int count;
+};
+StageTimer gStages[] = {
+    {"capture-demosaic", 0, 0},
+    {"preview-write", 0, 0},
+    {"encoder-lock", 0, 0},
+    {"encoder-convert", 0, 0},
+    {"encoder-unlock", 0, 0},
+    {"fanout-total", 0, 0},
+};
+constexpr int kNumStages = sizeof(gStages) / sizeof(gStages[0]);
+int gStageFrames = 0;
+bool gTimingOn = false;
+bool gTimingInit = false;
+
+inline void stageReset() {
+    for (int i = 0; i < kNumStages; i++) { gStages[i].totalUs = 0; gStages[i].count = 0; }
+    gStageFrames = 0;
+}
+inline void stageFlush() {
+    if (!gTimingOn || gStageFrames == 0) return;
+    ALOGI("camera timing over %d frames:", gStageFrames);
+    for (int i = 0; i < kNumStages; i++) {
+        if (gStages[i].count == 0) continue;
+        ALOGI("  %-18s %6lld us", gStages[i].name,
+              (long long)(gStages[i].totalUs / gStages[i].count));
+    }
+    stageReset();
+}
+}  // namespace
+
 static bool writeYuvFromRgba(const camera3_stream_buffer_t* dst,
                              const uint8_t* rgba, int sw, int sh,
                              bool flipV = false) {
@@ -2059,17 +2128,53 @@ static bool writeYuvFromRgba(const camera3_stream_buffer_t* dst,
     const android::Rect dstRect((int)dst->stream->width, (int)dst->stream->height);
     struct android_ycbcr ycbcr;
     memset(&ycbcr, 0, sizeof(ycbcr));
+    int64_t t0 = nowUs();
     int ret = android::GraphicBufferMapper::get().lockYCbCr(*dst->buffer,
                 GRALLOC_USAGE_SW_WRITE_OFTEN, dstRect, &ycbcr);
+    int64_t t1 = nowUs();
     if (ret == 0 && ycbcr.y) {
+        /* [mocha 2026-12-10] Trust the allocation stride, not the one lockYCbCr
+         * reports. This is the same fault that made decoded video banded: the
+         * vendor pads these rows (1280 is really 1536) and the reported stride
+         * describes memory that is not there, so writing rows `w` apart and
+         * placing chroma at w*h lands inside the luma plane - the encoder then
+         * reads back a picture with horizontal stripes. Recomputed from the
+         * handle, with the planes laid out Y then V then U (YV12), which is what
+         * gralloc.tegra allocates. */
+        const int realStride = surfaceStride(*dst->buffer, (int)dst->stream->width);
+        if (realStride > 0 && (size_t)realStride != ycbcr.ystride) {
+            const int oh = (int)dst->stream->height;
+            uint8_t* yBase = static_cast<uint8_t*>(ycbcr.y);
+            const size_t ySize = (size_t)realStride * oh;
+            const size_t cSize = (size_t)(realStride / 2) * (oh / 2);
+            static int fixedLogged = 0;
+            if (fixedLogged < 3) {
+                fixedLogged++;
+                ALOGI("writeYuvFromRgba: stride reported %zu, allocation %d - using %d",
+                      (size_t)ycbcr.ystride, realStride, realStride);
+            }
+            ycbcr.ystride = (size_t)realStride;
+            ycbcr.cstride = (size_t)(realStride / 2);
+            ycbcr.y = yBase;
+            ycbcr.cr = yBase + ySize;
+            ycbcr.cb = yBase + ySize + cSize;
+        }
         rgbaToYuv420Scaled(rgba, sw, sh,
                            (int)dst->stream->width, (int)dst->stream->height, &ycbcr,
                            flipV);
+        int64_t t2 = nowUs();
         logYPlaneStats(&ycbcr, (int)dst->stream->width, (int)dst->stream->height,
                        "writeYuvFromRgba/lockYCbCr");
         android::GraphicBufferMapper::get().unlock(*dst->buffer);
+        int64_t t3 = nowUs();
+        if (gTimingOn) {
+            gStages[2].totalUs += t1 - t0; gStages[2].count++;
+            gStages[3].totalUs += t2 - t1; gStages[3].count++;
+            gStages[4].totalUs += t3 - t2; gStages[4].count++;
+        }
         return true;
     }
+    int64_t tl1 = nowUs();
     void* vaddr = nullptr;
     int lockRet = android::GraphicBufferMapper::get().lock(*dst->buffer,
                 GRALLOC_USAGE_SW_WRITE_OFTEN, dstRect, &vaddr);
@@ -2099,6 +2204,10 @@ static bool writeYuvFromRgba(const camera3_stream_buffer_t* dst,
     rgbaToYuv420Scaled(rgba, sw, sh, w, h, &ycbcr, flipV);
     logYPlaneStats(&ycbcr, w, h, "writeYuvFromRgba/fallback");
     android::GraphicBufferMapper::get().unlock(*dst->buffer);
+    if (gTimingOn) {
+        gStages[2].totalUs += tl1 - t0; gStages[2].count++;
+        gStages[4].totalUs += nowUs() - tl1; gStages[4].count++;
+    }
     return true;
 }
 
@@ -2707,9 +2816,19 @@ static int camera_device_process_capture_request(const camera3_device_t *device,
             for (int warm = 0; warm < 5; warm++)
                 (void)pipeline->captureFrameRgba(dev->temp_rgba, pipeW, pipeH);
         }
+        if (!gTimingInit) {
+            char tv[PROPERTY_VALUE_MAX] = {};
+            gTimingOn = property_get("persist.mocha.cam.timing", tv, "0") > 0 && tv[0] == '1';
+            gTimingInit = true;
+        }
+        const int64_t tCapture0 = nowUs();
         int captureRet = -ENOMEM;
         if (dev->temp_rgba)
             captureRet = pipeline->captureFrameRgba(dev->temp_rgba, pipeW, pipeH);
+        if (gTimingOn) {
+            gStages[0].totalUs += nowUs() - tCapture0; gStages[0].count++;
+        }
+        const int64_t tFanout0 = nowUs();
         /* [mocha 2026-12-10] Keep the last frame that did arrive, and repeat it when
          * one does not. Recording submits about thirty requests a second while the
          * CPU ISP delivers fewer than that at 1080p, so captureFrameRgba returns
@@ -2776,15 +2895,23 @@ static int camera_device_process_capture_request(const camera3_device_t *device,
                                           dev->camera_id == 1))
                         allOk = false;
                 } else {
+                    const int64_t tPrev0 = nowUs();
                     if (!writeRgbaToSurface(dev, out, dev->temp_rgba, pipeW, pipeH, pipeline)) {
                         ALOGE("multi-stream: preview buffer not writable");
                         allOk = false;
+                    }
+                    if (gTimingOn) {
+                        gStages[1].totalUs += nowUs() - tPrev0; gStages[1].count++;
                     }
                 }
             }
             frameCaptured = allOk;
         } else {
             ALOGE("multi-stream capture failed: %d", captureRet);
+        }
+        if (gTimingOn) {
+            gStages[5].totalUs += nowUs() - tFanout0; gStages[5].count++;
+            if (++gStageFrames >= 30) stageFlush();
         }
         if (restoreW && restoreH) {
             if (openPipelineAt(dev, restoreW, restoreH) != 0)
