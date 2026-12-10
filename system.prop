@@ -82,13 +82,14 @@ ro.sf.use_hwc_vsync=1
 # set, SF hands the composer no application buffers at all (equivalent to
 # the manual "service call SurfaceFlinger 1008 i32 1" workaround, but
 # effective from the very first frame).
-# [mocha 2026-12-10] Left at false: measured on the blob composer, letting the
-# hardware composer take the layers it can is decisively better than forcing
-# everything through the GPU - 28 ms median with 3.5 % janky frames against
-# 48 ms with 41.7 %. The old note that this had to be true was written while
-# the composer crashed on its first presentDisplay; that crash still happens
-# once per boot and init restarts it, but the display ends up healthy.
-persist.sf.force_gpu_composition=false
+# [mocha 2026-12-10] Pinned to true, and that stays. Letting the composer take
+# the layers it can looked like a clear win - 28-44 ms median with 3.5-13.8 %
+# janky frames against 48 ms and 41.7 % with everything on the GPU - but the
+# vendor composer crashes doing it: seven times in the 197 s after boot
+# (roughly one every 28 s, each one restarting SurfaceFlinger), against zero
+# crashes in the same window with this set true. Frames that arrive are not
+# worth a display that blinks every half minute.
+persist.sf.force_gpu_composition=true
 
 # [mocha 2026-12-09] Keep the two-pane (secondary menu) Settings layout on this
 # 1536x2048 tablet. Settings only builds the split layout when
