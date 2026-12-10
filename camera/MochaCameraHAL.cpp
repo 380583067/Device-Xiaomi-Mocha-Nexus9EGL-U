@@ -780,12 +780,35 @@ static camera_metadata_t* init_static_characteristics(int cameraId) {
     };
     add_camera_metadata_entry(metadata, ANDROID_CONTROL_AWB_AVAILABLE_MODES, awb_modes, sizeof(awb_modes)/sizeof(uint8_t));
 
-    // Available AE target FPS ranges (required by Parameters::initialize)
-    // Note: Reference HAL uses simple FPS units (15, 30), not milli-fps
-    int32_t ae_fps_ranges[] = {
+    /* [mocha 2026-12-10] Fixed-rate ranges, matching the 12 build's HAL.
+     *
+     * Only a variable (15,30) range was declared, and Aperture's video quality
+     * calculation looks for a fixed rate to attach to a recording size. With
+     * none advertised it throws before the camera is even opened:
+     *
+     *   FATAL EXCEPTION: main
+     *   java.lang.IllegalArgumentException: Video frame rate not supported
+     *     with the requested video quality
+     *     at org.lineageos.aperture.CameraActivity$loadData$2$1
+     *
+     * The 12 build on this hardware advertises (15,30)+(30,30) for the back
+     * camera and (15,24)+(24,24)+(15,30)+(30,30) for the front, which is the
+     * same set declared here. Units are plain fps, not milli-fps. */
+    int32_t ae_fps_ranges_front[] = {
+        15, 24,  // 15-24 fps
+        24, 24,  // fixed 24 fps
         15, 30,  // 15-30 fps
+        30, 30,  // fixed 30 fps
     };
-    add_camera_metadata_entry(metadata, ANDROID_CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES, ae_fps_ranges, sizeof(ae_fps_ranges)/sizeof(int32_t));
+    int32_t ae_fps_ranges_back[] = {
+        15, 30,  // 15-30 fps
+        30, 30,  // fixed 30 fps
+    };
+    const bool front = (cameraId == 1);
+    add_camera_metadata_entry(metadata, ANDROID_CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES,
+                              front ? ae_fps_ranges_front : ae_fps_ranges_back,
+                              (front ? sizeof(ae_fps_ranges_front)
+                                     : sizeof(ae_fps_ranges_back)) / sizeof(int32_t));
 
     // Available JPEG thumbnail sizes (required by Parameters::initialize)
     int32_t jpeg_thumbnail_sizes[] = {
