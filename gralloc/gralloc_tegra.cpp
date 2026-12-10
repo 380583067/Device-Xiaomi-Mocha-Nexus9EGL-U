@@ -114,6 +114,7 @@
 
 #include <dirent.h>
 #include <cutils/properties.h>
+#include <mutex>
 #include <hardware/gralloc.h>
 #include <hardware/hardware.h>
 #include <log/log.h>
@@ -231,6 +232,54 @@ static bool wants_cacheable() {
     return state == 1;
 }
 
+/*
+ * [mocha 2026-12-10] The row pitch each allocation really has.
+ *
+ * synthesize_ycbcr() used to answer ystride = width, on the reasoning that the
+ * view it describes is the layout. That holds only for the BLOB staging buffers
+ * this shim creates itself; for a vendor YV12 allocation the row pitch is the
+ * allocation stride the vendor returned from alloc (1024 for a 640-wide frame,
+ * rounded up), and telling the decoder otherwise makes it write luma rows 640
+ * bytes apart into a 1024-pitch buffer with chroma starting at 640*h - inside
+ * the luma plane as far as the hardware is concerned. Decoded frames then come
+ * out with horizontal banding.
+ *
+ * Nothing exposes that stride through the handle without depending on the
+ * vendor's private struct, so it is remembered here at alloc time. A direct
+ * mapped table: a few hundred buffers at most, and a miss simply falls back to
+ * the old behaviour.
+ */
+namespace {
+constexpr size_t kStrideCacheSize = 512;
+struct StrideEntry {
+    const void *handle;
+    uint32_t stride;
+};
+StrideEntry gStrideCache[kStrideCacheSize];
+size_t gStrideCursor = 0;
+std::mutex gStrideCacheLock;
+
+void remember_stride(const void *handle, uint32_t stride) {
+    if (handle == nullptr || stride == 0) {
+        return;
+    }
+    std::lock_guard<std::mutex> guard(gStrideCacheLock);
+    StrideEntry &slot = gStrideCache[gStrideCursor++ % kStrideCacheSize];
+    slot.handle = handle;
+    slot.stride = stride;
+}
+
+uint32_t recalled_stride(const void *handle) {
+    std::lock_guard<std::mutex> guard(gStrideCacheLock);
+    for (const StrideEntry &slot : gStrideCache) {
+        if (slot.handle == handle) {
+            return slot.stride;
+        }
+    }
+    return 0;
+}
+}  // namespace
+
 static int tegra_alloc(alloc_device_t *dev, int w, int h, int format, int usage,
                        buffer_handle_t *handle, int *stride) {
     if (wants_cacheable() && format == HAL_PIXEL_FORMAT_YV12 &&
@@ -268,6 +317,10 @@ static int tegra_alloc(alloc_device_t *dev, int w, int h, int format, int usage,
     }
 
     int result = gVendorAlloc(dev, w, h, allocFormat, usage, handle, stride);
+
+    if (result == 0 && handle != nullptr && *handle != nullptr && stride != nullptr && *stride > 0) {
+        remember_stride(*handle, static_cast<uint32_t>(*stride));
+    }
 
     if (tracing()) {
         ALOGI("alloc %dx%d format %#x -> %#x usage %#x -> %d, stride %d", w, h,
@@ -391,6 +444,7 @@ static void trace_lock(const char *what, int w, int h, int usage,
           (long)(static_cast<const char *>(ycbcr->cr) - y));
 }
 
+
 /*
  * Synthesize an android_ycbcr for a buffer the vendor refuses to lock_ycbcr.
  * Applies to two populations: BLOB-reinterpreted CPU-only YUV staging buffers
@@ -417,13 +471,20 @@ static int synthesize_ycbcr(const gralloc_module_t *module,
 
     uint8_t *yBase = static_cast<uint8_t *>(vaddr);
 
+    /* The pitch the allocation actually has, not the visible width. See the
+     * note on gStrideCache: answering w here is what put chroma inside the luma
+     * plane and banded every decoded frame. An allocation this shim made itself
+     * (the BLOB staging path) is tight and is not in the cache, so it keeps w. */
+    const uint32_t pitch = recalled_stride(handle);
+    const size_t yStride = pitch != 0 ? static_cast<size_t>(pitch)
+                                      : static_cast<size_t>(w);
+
     memset(ycbcr, 0, sizeof(*ycbcr));
     ycbcr->y = yBase;
-    ycbcr->ystride = static_cast<size_t>(w);
-    ycbcr->cr = yBase + static_cast<size_t>(w) * h;
-    ycbcr->cb = yBase + static_cast<size_t>(w) * h
-              + static_cast<size_t>(w >> 1) * (h >> 1);
-    ycbcr->cstride = static_cast<size_t>(w >> 1);
+    ycbcr->ystride = yStride;
+    ycbcr->cr = yBase + yStride * h;
+    ycbcr->cb = yBase + yStride * h + (yStride >> 1) * (h >> 1);
+    ycbcr->cstride = yStride >> 1;
     ycbcr->chroma_step = 1;
 
     return 0;

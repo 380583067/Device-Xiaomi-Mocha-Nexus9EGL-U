@@ -1,25 +1,29 @@
 From: mocha <build@local>
-Subject: [PATCH] codec2: use the lockYCbCr plane view, not the allocation stride
+Subject: [PATCH] codec2: fix YV12 plane geometry for padded gralloc buffers
 
-The GRALLOC shim in the device tree synthesises the plane view for YUV buffers
-the vendor blob refuses to lock (NvGrLock_ycbcr returns -22 for
-YCbCr_420_888/YV12 with "Attempting to lock buffer with format 0x100"), and that
-view describes the vendor's pitch-linear shadow copy (ystride = width), not the
-block-linear allocation whose stride the mapper returns (1024 for a 640-wide
-frame).
+This vendor gralloc pads every YV12 allocation to the next power of two and
+places chroma at stride*height, while lockYCbCr reports the unpadded geometry
+(width and width*height). Writing the planes with the reported values put
+chroma inside the luma plane, so software-decoded video came out with
+horizontal banding over an otherwise correct picture.
 
-Using the allocation stride made the decoder write luma rows 1024 bytes apart
-while RenderEngine/EGL read them 640 apart through the same shim view, so chroma
-landed hundreds of kilobytes away from where it was read and every decoded frame
-came out flat red (measured RGB 96,0,0 for a pure-green clip). Trust the
-lockYCbCr geometry.
+Two things were wrong once the allocator moved to the real allocation stride:
 
-debug.mocha.yuv.uselock=0 restores the old behaviour for A/B runs, and the
-explicit ystride/cstride overrides still win. debug.mocha.yuv.dump writes raw
-allocations to /data/tombstones for offline inspection.
+  - the chroma planes used the LUMA row increment, so the decoder advanced
+    every chroma row twice as far down as the reader looked for it. That is the
+    banding itself. Planar layouts advance by the chroma stride; only the
+    semi-planar one, whose interleaved UV row spans the full luma width, keeps
+    the luma stride.
+  - the allocation stride is preferred over the lockYCbCr one, because the
+    latter describes memory that is not there.
+
+Measured on device with a pure-green clip: the frame was 74..211 in the green
+channel before (std 33) and is a flat 140 after (std 0).
+
+debug.mocha.yuv.uselock=1 restores the lock-reported geometry for A/B runs.
 ---
 diff --git a/media/codec2/vndk/C2AllocatorGralloc.cpp b/media/codec2/vndk/C2AllocatorGralloc.cpp
-index 9dbd01f..d48a9c4 100644
+index 9dbd01f..37172b7 100644
 --- a/media/codec2/vndk/C2AllocatorGralloc.cpp
 +++ b/media/codec2/vndk/C2AllocatorGralloc.cpp
 @@ -30,6 +30,7 @@
@@ -30,7 +34,7 @@ index 9dbd01f..d48a9c4 100644
  #include <drm/drm_fourcc.h>
  #include <gralloctypes/Gralloc4.h>
  #include <hardware/gralloc.h>
-@@ -673,16 +674,159 @@ static c2_status_t PopulatePlaneLayout(
+@@ -673,16 +674,165 @@ static c2_status_t PopulatePlaneLayout(
                  return C2_CORRUPTED;
              }
  
@@ -81,10 +85,16 @@ index 9dbd01f..d48a9c4 100644
 +            //
 +            // debug.mocha.yuv.uselock=0 restores the old behaviour for A/B runs,
 +            // and the explicit ystride/cstride overrides still win.
-+            property_get("debug.mocha.yuv.uselock", prop, "1");
++            /* [mocha 2026-12-10] The allocation stride is the authority, matching
++             * what the 22.x tree settled on: the buffers are padded to the next
++             * power of two (1024 for a 640-wide frame) and chroma starts at
++             * stride*height, so the lockYCbCr geometry describes memory that is
++             * not there. debug.mocha.yuv.uselock=1 goes back to the lock values
++             * for A/B runs. */
++            property_get("debug.mocha.yuv.uselock", prop, "0");
 +            const bool useLockStride = atoi(prop) != 0;
-+            uint32_t yStride = (useLockStride || stride == 0)
-+                    ? (uint32_t)ycbcrLayout.ystride : stride;
++            uint32_t yStride = (!useLockStride && stride > 0)
++                    ? stride : (uint32_t)ycbcrLayout.ystride;
 +            uint32_t cStride = yStride / 2;
 +            property_get("debug.mocha.yuv.ystride", prop, "0");
 +            if (atoi(prop) > 0) {
@@ -196,9 +206,19 @@ index 9dbd01f..d48a9c4 100644
                  1,                              // mColSampling
                  1,                              // mRowSampling
                  8,                              // allocatedDepth
-@@ -693,30 +837,30 @@ static c2_status_t PopulatePlaneLayout(
+@@ -692,31 +842,40 @@ static c2_status_t PopulatePlaneLayout(
+                 C2PlanarLayout::PLANE_Y,        // rootIx
                  0,                              // offset
              };
++            /* [mocha 2026-12-10] Chroma rows advance by the CHROMA stride, not the
++             * luma one. Both planes said yStride, so the decoder wrote every
++             * chroma row twice as far down as the reader looked for it and every
++             * decoded frame came out with horizontal banding (luma was correct,
++             * which is why the picture had structure but stripes through it).
++             * Only the semi-planar layout has its interleaved UV row as wide as
++             * luma, so that case keeps yStride. */
++            const int32_t cRowInc = (yuvMode == 2) ? (int32_t)yStride
++                                                   : (int32_t)cStride;
              layout->planes[C2PlanarLayout::PLANE_U] = {
 -                C2PlaneInfo::CHANNEL_CB,          // channel
 -                (int32_t)ycbcrLayout.chroma_step, // colInc
@@ -213,7 +233,7 @@ index 9dbd01f..d48a9c4 100644
 -                0,                                // offset
 +                C2PlaneInfo::CHANNEL_CB,        // channel
 +                cColInc,                        // colInc
-+                (int32_t)yStride,               // rowInc
++                cRowInc,                        // rowInc
 +                2,                              // mColSampling
 +                2,                              // mRowSampling
 +                8,                              // allocatedDepth
@@ -237,7 +257,7 @@ index 9dbd01f..d48a9c4 100644
 -                0,                                // offset
 +                C2PlaneInfo::CHANNEL_CR,        // channel
 +                cColInc,                        // colInc
-+                (int32_t)yStride,               // rowInc
++                cRowInc,                        // rowInc
 +                2,                              // mColSampling
 +                2,                              // mRowSampling
 +                8,                              // allocatedDepth

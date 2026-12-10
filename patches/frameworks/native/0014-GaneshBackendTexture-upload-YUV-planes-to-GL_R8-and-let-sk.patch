@@ -30,9 +30,11 @@ debug.re.yuv_cs overrides it for measurement.
 ---
 diff --git a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
 index d4a075d..6f515cc 100644
+diff --git a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
+index d4a075d..34b3190 100644
 --- a/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
 +++ b/libs/renderengine/skia/compat/GaneshBackendTexture.cpp
-@@ -25,16 +25,220 @@
+@@ -25,16 +25,280 @@
  #include <include/gpu/ganesh/gl/GrGLBackendSurface.h>
  #include <include/gpu/ganesh/vk/GrVkBackendSurface.h>
  #include <include/gpu/ganesh/vk/GrVkTypes.h>
@@ -160,6 +162,34 @@ index d4a075d..6f515cc 100644
 +    }
 +
 +    const uint8_t* data = static_cast<const uint8_t*>(base);
++
++    // [mocha 2026-12-09] One-shot layout probe: print the first bytes of the
++    // locked buffer so the real row pitch and chroma offset can be read off the
++    // log instead of guessed (the vendor `lock` view and the shim `lock_ycbcr`
++    // view report different strides for the same buffer).
++    {
++        static bool probed = false;
++        char p[PROP_VALUE_MAX] = {};
++        if (!probed && __system_property_get("debug.re.yuv_probe", p) > 0 && p[0] == '1') {
++            probed = true;
++            ALOGI("YUV probe: %dx%d stride=%u format=%#x", width, height, yStride, mYuvFormat);
++            for (int row = 0; row < 3; row++) {
++                const uint8_t* r = data + static_cast<size_t>(row) * yStride;
++                ALOGI("YUV probe luma row%d: %02x %02x %02x %02x | %02x %02x %02x %02x | "
++                      "%02x %02x %02x %02x | %02x %02x %02x %02x",
++                      row, r[0], r[1], r[2], r[3], r[32], r[33], r[34], r[35],
++                      r[width - 4], r[width - 3], r[width - 2], r[width - 1],
++                      r[width], r[width + 1], r[width + 2], r[width + 3]);
++            }
++            const size_t ySz = static_cast<size_t>(yStride) * height;
++            for (int off = 0; off < 3; off++) {
++                const size_t at = ySz + static_cast<size_t>(off) * 76800;
++                const uint8_t* c = data + at;
++                ALOGI("YUV probe chroma@%zu: %02x %02x %02x %02x | %02x %02x %02x %02x",
++                      at, c[0], c[1], c[2], c[3], c[320], c[321], c[322], c[323]);
++            }
++        }
++    }
 +    const uint8_t* planeData[3] = {data, nullptr, nullptr};
 +    uint32_t planeStride[3] = {yStride, cStride, cStride};
 +    int planeWidth[3] = {width, cWidth, cWidth};
@@ -212,6 +242,38 @@ index d4a075d..6f515cc 100644
 +        }
 +    }
 +
++    /* [mocha 2026-12-10] Plane dump for the "video shows stripes" chase.
++     * debug.re.yuv_dump=1 writes the three planes, row-tight, to /data/local/tmp
++     * once so the layout the GPU actually uploads can be decoded on the host and
++     * compared with what the decoder was handed. */
++    {
++        char dv[PROP_VALUE_MAX] = {};
++        static bool dumped = false;
++        if (!dumped && __system_property_get("debug.re.yuv_dump", dv) > 0 && dv[0] == '1') {
++            const char* names[3] = {"/data/local/tmp/yp0.raw", "/data/local/tmp/yp1.raw",
++                                    "/data/local/tmp/yp2.raw"};
++            for (int i = 0; i < numPlanes; i++) {
++                FILE* fp = fopen(names[i], "we");
++                if (fp == nullptr) continue;
++                const size_t rowBytes =
++                        static_cast<size_t>(planeWidth[i]) * (semiPlanar && i == 1 ? 2 : 1);
++                for (int row = 0; row < planeHeight[i]; row++) {
++                    fwrite(planeData[i] + static_cast<size_t>(row) * planeStride[i], 1,
++                           rowBytes, fp);
++                }
++                fclose(fp);
++            }
++            FILE* mp = fopen("/data/local/tmp/yinfo.txt", "we");
++            if (mp != nullptr) {
++                fprintf(mp, "w=%d h=%d yStride=%u cStride=%u semi=%d fmt=%#x\n", width,
++                        height, yStride, cStride, semiPlanar ? 1 : 0, mYuvFormat);
++                fclose(mp);
++            }
++            dumped = true;
++            ALOGI("YUV dump: %dx%d yStride=%u cStride=%u", width, height, yStride, cStride);
++        }
++    }
++
 +    const GLenum glErr = glGetError();
 +    AHardwareBuffer_unlock(mYuvBuffer, nullptr);
 +    // Our raw GL calls bypassed Ganesh's state tracker; make it re-read the
@@ -253,7 +315,7 @@ index d4a075d..6f515cc 100644
  GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
                                             AHardwareBuffer* buffer, bool isOutputBuffer)
        : SkiaBackendTexture(buffer, isOutputBuffer), mGrContext(grContext) {
-@@ -43,6 +247,37 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
+@@ -43,6 +307,33 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
      AHardwareBuffer_describe(buffer, &desc);
      const bool createProtectedImage = 0 != (desc.usage & AHARDWAREBUFFER_USAGE_PROTECTED_CONTENT);
  
@@ -263,20 +325,16 @@ index d4a075d..6f515cc 100644
 +        mYuvFormat = desc.format;
 +        mYuvWidth = desc.width;
 +        mYuvHeight = desc.height;
-+        // [mocha 2026-12-09] AHardwareBuffer_desc.stride is the block-linear
-+        // allocation's stride (1024 for this 640-wide frame), but the GRALLOC
-+        // shim in the device tree serves locks - which is what Codec2 writes
-+        // through - from a pitch-linear shadow copy whose rows are `width` apart.
-+        // Reading luma with the allocation stride while the decoder wrote it with
-+        // the shim stride made the layers come out neutral grey (measured
-+        // 91,91,91 for a pure-green clip: luma misaligned, chroma landing on
-+        // uninitialised memory). Default to the width and keep the allocation
-+        // stride available behind debug.re.yuv_allocstride=1 for A/B runs.
++        // [mocha 2026-12-10] The row pitch is the allocation stride, which is
++        // what the GRALLOC shim now reports to the decoder as well - both sides
++        // have to agree on it or the frame is written at one pitch and read at
++        // another. debug.re.yuv_allocstride=0 falls back to the visible width for
++        // A/B runs against the earlier behaviour.
 +        {
 +            char v[PROP_VALUE_MAX] = {};
-+            const bool useAllocStride =
-+                    __system_property_get("debug.re.yuv_allocstride", v) > 0 && v[0] == '1';
-+            mYuvStride = useAllocStride ? (desc.stride ? desc.stride : desc.width) : desc.width;
++            const bool useWidth =
++                    __system_property_get("debug.re.yuv_allocstride", v) > 0 && v[0] == '0';
++            mYuvStride = useWidth ? desc.width : (desc.stride ? desc.stride : desc.width);
 +        }
 +        AHardwareBuffer_acquire(buffer);
 +        mYuvBuffer = buffer;
@@ -291,7 +349,7 @@ index d4a075d..6f515cc 100644
      GrBackendFormat backendFormat;
      const GrBackendApi graphicsApi = grContext->backend();
      if (graphicsApi == GrBackendApi::kOpenGL) {
-@@ -68,16 +303,46 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
+@@ -68,16 +359,46 @@ GaneshBackendTexture::GaneshBackendTexture(sk_sp<GrDirectContext> grContext,
      }
  
      if (!mBackendTexture.isValid() || !desc.width || !desc.height) {
@@ -343,7 +401,7 @@ index d4a075d..6f515cc 100644
          mBackendTexture = {};
      }
  }
-@@ -85,6 +350,9 @@ GaneshBackendTexture::~GaneshBackendTexture() {
+@@ -85,6 +406,9 @@ GaneshBackendTexture::~GaneshBackendTexture() {
  sk_sp<SkImage> GaneshBackendTexture::makeImage(SkAlphaType alphaType, ui::Dataspace dataspace,
                                                 TextureReleaseProc releaseImageProc,
                                                 ReleaseContext releaseContext) {
@@ -353,7 +411,7 @@ index d4a075d..6f515cc 100644
      if (mBackendTexture.isValid()) {
          mUpdateProc(mImageCtx, mGrContext.get());
      }
-@@ -95,7 +363,11 @@ sk_sp<SkImage> GaneshBackendTexture::makeImage(SkAlphaType alphaType, ui::Datasp
+@@ -95,7 +419,11 @@ sk_sp<SkImage> GaneshBackendTexture::makeImage(SkAlphaType alphaType, ui::Datasp
                                          colorType, alphaType, toSkColorSpace(dataspace),
                                          releaseImageProc, releaseContext);
      if (!image) {
