@@ -322,6 +322,12 @@ on property:sys.boot_completed=1
 # tried and it let lmkd kill the launcher and system_server, so it stays at 6553.
 # Levels are in 4 KB pages: 16384 = 64 MB, 20480 = 80 MB.
 on property:sys.boot_completed=1
+    # [2026-12-09] Raised the two cached-app levels so the kernel reclaims
+    # before the system is already thrashing. The reference 19.1 build on this
+    # hardware uses a much more aggressive table (18432:0 ... 46080:950); that
+    # was tried here and measured slightly worse (53 ms / 31.7 % janky frames
+    # against 48 ms / 25.6 % with this one) because A16 runs a heavier framework
+    # and reclaiming that early costs more than it saves.
     setprop sys.lmk.minfree_levels 6553:0,8192:100,9830:200,11468:250,16384:900,20480:950
 
 # [2026-11-27 release cleanup] The boot-phase logcat-to-/cache monitor
