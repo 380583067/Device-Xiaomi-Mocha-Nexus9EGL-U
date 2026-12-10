@@ -171,6 +171,14 @@ struct mocha_camera_device_t {
     mocha::JpegEncoder* jpeg_encoder;
     uint8_t* temp_rgba;
     uint32_t temp_rgba_size;
+    /* [mocha 2026-12-10] Last frame the pipeline actually delivered, kept so a
+     * recording request that misses its frame can repeat it instead of failing.
+     * A failed request means the encoder gets nothing at all, and a recording
+     * that never receives a keyframe produces no file; repeating one frame is
+     * the far better failure. */
+    uint8_t* last_rgba;
+    uint32_t last_rgba_size;
+    bool has_last_rgba;
     /* Second scratch buffer: in a multi-stream request the BLOB size usually differs
      * from the pipeline size, so the pipeline frame must be cropped and scaled to the
      * BLOB size before the JPEG encoder runs. */
@@ -1133,6 +1141,9 @@ static int camera_device_init(const hw_module_t *module, hw_device_t **device) {
     dev->last_config_height = 0;
     dev->jpeg_encoder = nullptr;
     dev->temp_rgba = nullptr;
+    dev->last_rgba = nullptr;
+    dev->last_rgba_size = 0;
+    dev->has_last_rgba = false;
     dev->temp_rgba_size = 0;
     dev->temp_out = nullptr;
     dev->temp_out_size = 0;
@@ -1163,6 +1174,12 @@ static int camera_device_close(hw_device_t *device) {
     if (dev->jpeg_encoder) {
         delete dev->jpeg_encoder;
         dev->jpeg_encoder = nullptr;
+    }
+    if (dev->last_rgba) {
+        free(dev->last_rgba);
+        dev->last_rgba = nullptr;
+        dev->last_rgba_size = 0;
+        dev->has_last_rgba = false;
     }
     if (dev->temp_rgba) {
         free(dev->temp_rgba);
@@ -1481,9 +1498,19 @@ static int camera_device_configure_streams(const camera3_device_t *device, camer
                 s->format == HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED)
                 rgbaOutStreams++;
         }
-        if (!hasEncoder && rgbaOutStreams >= 1 && pipeW * pipeH > 1280u * 720u) {
+        /* [mocha 2026-12-10] The cap now covers recording sessions too. It used to
+         * exclude them so the encoder stream could stay at 1080p, but the reason for
+         * the cap applies just as much there: this is a CPU ISP (demosaic + WB/gamma
+         * + RGBA) that manages roughly fourteen frames a second at 1080p, while a
+         * recording session submits thirty requests a second. Capturing at 720p and
+         * letting writeYuvFromRgba scale to the encoder's size costs detail, but a
+         * 1080p stream that never receives a frame is worth nothing - that was the
+         * "video records but never saves" failure. Stills are unaffected: they open
+         * their own pipeline at the photo size in the BLOB branch. */
+        if ((hasEncoder || rgbaOutStreams >= 1) && pipeW * pipeH > 1280u * 720u) {
             pipeW = 1280; pipeH = 720;
-            ALOGI("preview capture capped to 720p for smoothness (still/encoder sessions unaffected)");
+            ALOGI("capture capped to 720p for smoothness (%s session)",
+                  hasEncoder ? "recording" : "preview");
         }
     }
     /* [2026-11-22] Debug aid: persist.mocha.cam.pipew/pipeh pin the capture size so a
@@ -2668,6 +2695,37 @@ static int camera_device_process_capture_request(const camera3_device_t *device,
         int captureRet = -ENOMEM;
         if (dev->temp_rgba)
             captureRet = pipeline->captureFrameRgba(dev->temp_rgba, pipeW, pipeH);
+        /* [mocha 2026-12-10] Keep the last frame that did arrive, and repeat it when
+         * one does not. Recording submits about thirty requests a second while the
+         * CPU ISP delivers fewer than that at 1080p, so captureFrameRgba returns
+         * -EAGAIN on a good fraction of them; failing those requests means the
+         * encoder never gets its keyframe and the muxer waits forever (measured:
+         * one request every 1.8 s, "multi-stream capture failed: -11", then
+         * Recorder: "Cached audio data while we wait for video keyframe" and no
+         * file). Repeating a frame keeps the stream alive and costs one duplicated
+         * frame instead of the whole recording. */
+        if (captureRet == 0 && dev->temp_rgba) {
+            if (!dev->last_rgba || dev->last_rgba_size != rgbaSize) {
+                if (dev->last_rgba) free(dev->last_rgba);
+                dev->last_rgba = (uint8_t*)malloc(rgbaSize);
+                dev->last_rgba_size = dev->last_rgba ? rgbaSize : 0;
+                dev->has_last_rgba = false;
+            }
+            if (dev->last_rgba) {
+                memcpy(dev->last_rgba, dev->temp_rgba, rgbaSize);
+                dev->has_last_rgba = true;
+            }
+        } else if (captureRet != 0 && dev->has_last_rgba && dev->last_rgba &&
+                   dev->last_rgba_size == rgbaSize && dev->temp_rgba) {
+            static int reuseLogged = 0;
+            if (reuseLogged < 5) {
+                reuseLogged++;
+                ALOGW("multi-stream: pipeline gave %d for frame %llu, repeating the "
+                      "previous frame", captureRet, (unsigned long long)frameNum);
+            }
+            memcpy(dev->temp_rgba, dev->last_rgba, rgbaSize);
+            captureRet = 0;
+        }
         /* [2026-11-22 recording -38] A failed capture (including -EAGAIN) no longer
          * returns: the CamDevSession wrapper turns any non-BAD_VALUE error into a fatal
          * one and the recording session is torn down. Fall through to the else branch and
