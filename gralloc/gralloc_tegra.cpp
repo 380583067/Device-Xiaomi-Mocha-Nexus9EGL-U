@@ -471,20 +471,26 @@ static int synthesize_ycbcr(const gralloc_module_t *module,
 
     uint8_t *yBase = static_cast<uint8_t *>(vaddr);
 
-    /* The pitch the allocation actually has, not the visible width. See the
-     * note on gStrideCache: answering w here is what put chroma inside the luma
-     * plane and banded every decoded frame. An allocation this shim made itself
-     * (the BLOB staging path) is tight and is not in the cache, so it keeps w. */
-    const uint32_t pitch = recalled_stride(handle);
-    const size_t yStride = pitch != 0 ? static_cast<size_t>(pitch)
-                                      : static_cast<size_t>(w);
+    /* [mocha 2026-12-10] Answer w, as this always did.
+     *
+     * Reporting the real allocation pitch here was tried while chasing the
+     * banded decoded frames, and it fixed those - but it broke the camera, which
+     * is the other consumer of this view: lock_ycbcr is how the HAL writes its
+     * capture and encoder buffers, and it lays them out as Y/V/U at w*h. Handing
+     * it 1920 for a 1280-wide buffer wrote every row past the end of the plane
+     * and stills came back black. The decode path does not need this anymore:
+     * C2AllocatorGralloc takes the allocation stride from the mapper's stride
+     * field and RenderEngine reads with desc.stride, so both ends agree without
+     * this view having to lie about the pitch. */
+    (void)recalled_stride;
 
     memset(ycbcr, 0, sizeof(*ycbcr));
     ycbcr->y = yBase;
-    ycbcr->ystride = yStride;
-    ycbcr->cr = yBase + yStride * h;
-    ycbcr->cb = yBase + yStride * h + (yStride >> 1) * (h >> 1);
-    ycbcr->cstride = yStride >> 1;
+    ycbcr->ystride = static_cast<size_t>(w);
+    ycbcr->cr = yBase + static_cast<size_t>(w) * h;
+    ycbcr->cb = yBase + static_cast<size_t>(w) * h
+              + static_cast<size_t>(w >> 1) * (h >> 1);
+    ycbcr->cstride = static_cast<size_t>(w >> 1);
     ycbcr->chroma_step = 1;
 
     return 0;
