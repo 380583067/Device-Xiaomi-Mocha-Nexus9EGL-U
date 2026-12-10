@@ -24,6 +24,13 @@
 /dev/nvhost-tsg-gpu			u:object_r:gpu_device:s0
 /dev/nvhost-prof-gpu			u:object_r:gpu_device:s0
 /dev/nvhost-vic				u:object_r:gpu_device:s0
+# [mocha 2026-12-10] The AVP is this SoC's video/audio co-processor. Its nodes
+# were left at the generic "device" label, which nothing is allowed to open -
+# mediacodec is granted rw on video_device (system/sepolicy/vendor/mediacodec.te)
+# but not on device:chr_file, so anything that tried to bring up a codec on the
+# AVP got OMX_ErrorInsufficientResources instead.
+/dev/tegra_avpchannel			u:object_r:video_device:s0
+/dev/tegra_audio_avpchannel		u:object_r:video_device:s0
 /dev/nvmap				u:object_r:gpu_device:s0
 /dev/nvhdcp0				u:object_r:gpu_device:s0
 # camera devices
