@@ -38,6 +38,21 @@ index 2822123..c69b5bf 100644
 +++ b/media/libstagefright/ACodec.cpp
 @@ -2065,6 +2065,21 @@ status_t ACodec::configureCodec(
              }
+diff --git a/media/libstagefright/ACodec.cpp b/media/libstagefright/ACodec.cpp
+index 2822123..d11e645 100644
+--- a/media/libstagefright/ACodec.cpp
++++ b/media/libstagefright/ACodec.cpp
+@@ -23,6 +23,8 @@
+ 
+ #include <android_media_codec.h>
+ 
++#include <cutils/properties.h>
++
+ #include <inttypes.h>
+ #include <utils/Trace.h>
+ 
+@@ -2065,6 +2067,21 @@ status_t ACodec::configureCodec(
+             }
  
              err = setPortMode(kPortIndexOutput, IOMX::kPortModeDynamicANWBuffer);
 +            /* [mocha 2026-12-10] The vendor's 2014 AVC decoder predates the
@@ -58,7 +73,7 @@ index 2822123..c69b5bf 100644
              if (err != OK) {
                  // if adaptive playback has been requested, try JB fallback
                  // NOTE: THIS FALLBACK MECHANISM WILL BE REMOVED DUE TO ITS
-@@ -9239,6 +9254,7 @@ status_t ACodec::queryCapabilities(
+@@ -9239,6 +9256,7 @@ status_t ACodec::queryCapabilities(
          InitOMXParams(&param);
          param.nPortIndex = isEncoder ? kPortIndexOutput : kPortIndexInput;
  
@@ -66,7 +81,7 @@ index 2822123..c69b5bf 100644
          for (OMX_U32 index = 0; index <= kMaxIndicesToCheck; ++index) {
              param.nProfileIndex = index;
              status_t err = omxNode->getParameter(
-@@ -9248,6 +9264,7 @@ status_t ACodec::queryCapabilities(
+@@ -9248,6 +9266,7 @@ status_t ACodec::queryCapabilities(
                  break;
              }
              caps->addProfileLevel(param.eProfile, param.eLevel);
@@ -74,7 +89,7 @@ index 2822123..c69b5bf 100644
  
              // AVC components may not list the constrained profiles explicitly, but
              // decoders that support a profile also support its constrained version.
-@@ -9267,6 +9284,47 @@ status_t ACodec::queryCapabilities(
+@@ -9267,6 +9286,67 @@ status_t ACodec::queryCapabilities(
              }
          }
  
@@ -91,7 +106,27 @@ index 2822123..c69b5bf 100644
 +         * fine and hw-accelerated: 1. Tegra K1 decodes H.264 Baseline, Main and
 +         * High to level 5.1 in hardware, so state that here when the component
 +         * fails to state anything at all. */
-+        if (!isEncoder && strcasecmp(mime, MEDIA_MIMETYPE_VIDEO_AVC) == 0
++        /* [mocha 2026-12-10] Behind a switch, default off.
++         *
++         * Declaring the profiles makes the component eligible, which is the
++         * first step towards using the hardware decoder - but the component
++         * still cannot initialise (it rejects ParamPortDefinition and then
++         * raises OMX_ErrorInsufficientResources), and eligibility is enough to
++         * break things that used to work by skipping it:
++         *
++         *   ACodec: [OMX.Nvidia.h264.decode] forcing the release of codec
++         *   StagefrightMetadataRetriever: all codecs failed to extract frame
++         *
++         * StagefrightMetadataRetriever walks the decoder list by rank, takes
++         * this one first, and gives up instead of falling back - so every video
++         * thumbnail in the gallery disappeared. Keep the work, keep it out of
++         * the way: persist.mocha.omxhw=1 turns it on for anyone continuing the
++         * ABI investigation. */
++        char omxhw[PROPERTY_VALUE_MAX] = {};
++        const bool declareProfiles =
++                property_get("persist.mocha.omxhw", omxhw, "0") > 0 && omxhw[0] == '1';
++        if (declareProfiles && !isEncoder
++                && strcasecmp(mime, MEDIA_MIMETYPE_VIDEO_AVC) == 0
 +                && profilesReported == 0
 +                && strncasecmp(name, "OMX.Nvidia.", strlen("OMX.Nvidia.")) == 0) {
 +            /* Values straight from OMX_VIDEO_AVCLEVELTYPE / OMX_VIDEO_AVCPROFILETYPE;

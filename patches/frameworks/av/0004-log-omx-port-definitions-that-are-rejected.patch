@@ -1,0 +1,53 @@
+From: mocha <build@local>
+Subject: [PATCH] omx: log port definitions the component rejects
+
+OMX_SetParameter(OMX_IndexParamPortDefinition) failing on the 2014 NVIDIA AVC
+decoder is what stops it from initialising, but the framework's existing error
+line only names the index. Print the port, direction, error and the whole video
+definition once per port so the rejected field can be identified instead of
+guessed.
+
+Hardware-first codec ordering was tried alongside this and reverted: it makes
+StagefrightMetadataRetriever ask the hardware decoder first, which cannot
+initialise, and video thumbnails then fail outright with "all codecs failed to
+extract frame" after a five second stall instead of falling back to software.
+---
+diff --git a/media/libstagefright/omx/OMXNodeInstance.cpp b/media/libstagefright/omx/OMXNodeInstance.cpp
+index 458ac9c..3d82bd5 100644
+--- a/media/libstagefright/omx/OMXNodeInstance.cpp
++++ b/media/libstagefright/omx/OMXNodeInstance.cpp
+@@ -764,6 +764,34 @@ status_t OMXNodeInstance::setParameter(
+     OMX_ERRORTYPE err = OMX_SetParameter(
+             mHandle, index, const_cast<void *>(params));
+     CLOG_IF_ERROR(setParameter, err, "%s(%#x)", asString(extIndex), index);
++    /* [mocha 2026-12-10] The 2014 NVIDIA AVC decoder refuses
++     * OMX_IndexParamPortDefinition and then fails configure with
++     * OMX_ErrorInsufficientResources. Print exactly what it was given and what
++     * it answered, once per distinct port/direction, so the rejected field can
++     * be identified instead of guessed. */
++    if (index == OMX_IndexParamPortDefinition) {
++        const OMX_PARAM_PORTDEFINITIONTYPE *d =
++                static_cast<const OMX_PARAM_PORTDEFINITIONTYPE *>(params);
++        static int logged[2][2] = {{0, 0}, {0, 0}};
++        const int dir = (d->eDir == OMX_DirInput) ? 0 : 1;
++        const int slot = d->nPortIndex < 2 ? d->nPortIndex : 1;
++        if (err != OMX_ErrorNone && !logged[dir][slot]) {
++            logged[dir][slot] = 1;
++            ALOGE("mocha portdef port=%u dir=%d err=%#x bufCnt=%u/%u bufSize=%u "
++                  "enabled=%d pop=%d fmt=%#x color=%#x %ux%u stride=%u slice=%u "
++                  "fps=%u",
++                  (unsigned)d->nPortIndex, (int)d->eDir, err,
++                  (unsigned)d->nBufferCountActual, (unsigned)d->nBufferCountMin,
++                  (unsigned)d->nBufferSize, (int)d->bEnabled, (int)d->bPopulated,
++                  (unsigned)d->format.video.eCompressionFormat,
++                  (unsigned)d->format.video.eColorFormat,
++                  (unsigned)d->format.video.nFrameWidth,
++                  (unsigned)d->format.video.nFrameHeight,
++                  (unsigned)d->format.video.nStride,
++                  (unsigned)d->format.video.nSliceHeight,
++                  (unsigned)d->format.video.xFramerate);
++        }
++    }
+     sanitizeSetting(index, const_cast<void *>(params), size);
+     return StatusFromOMXError(err);
+ }
