@@ -1655,10 +1655,24 @@ static int camera_device_configure_streams(const camera3_device_t *device, camer
     dev->last_config_height = pipeH;
 
     dev->streams_configured = true;
-    ALOGI("Streams configured successfully: pipeline=%dx%d preview=%dx%d BLOB=%s", 
-          dev->pipeline_width, dev->pipeline_height,
-          pipelineStream->width, pipelineStream->height,
-          (outputStream->format == HAL_PIXEL_FORMAT_BLOB) ? "yes" : "no");
+    {
+        /* [mocha 2026-12-10] Include every output stream, not just the preview:
+         * the recording stream's size is what a multi-stream write has to match,
+         * and front-camera recording has to be diagnosed from this line. */
+        char streams[256] = {};
+        size_t used = 0;
+        for (uint32_t i = 0; i < config->num_streams; i++) {
+            const camera3_stream_t* s = config->streams[i];
+            if (!s) continue;
+            int n = snprintf(streams + used, sizeof(streams) - used, " %ux%u/f%d",
+                             s->width, s->height, s->format);
+            if (n <= 0 || (size_t)n >= sizeof(streams) - used) break;
+            used += (size_t)n;
+        }
+        ALOGI("Streams configured: pipeline=%dx%d portraitRotate=%d streams:%s",
+              dev->pipeline_width, dev->pipeline_height,
+              dev->portrait_video ? 1 : 0, streams);
+    }
     return 0;
 }
 
@@ -2081,6 +2095,38 @@ static bool writeYuvFromRgba(const camera3_stream_buffer_t* dst,
     int ret = android::GraphicBufferMapper::get().lockYCbCr(*dst->buffer,
                 GRALLOC_USAGE_SW_WRITE_OFTEN, dstRect, &ycbcr);
     if (ret == 0 && ycbcr.y) {
+        /* [mocha 2026-12-10] Write with the allocation stride, not the one
+         * lockYCbCr reports.
+         *
+         * This gralloc pads YUV rows to the next power of two - a 1280-wide
+         * buffer has a 1920 pitch - while the shim answers the visible width.
+         * The encoder reads the buffer back through its own allocator, which
+         * uses the real pitch, so writing rows 1280 apart and putting chroma at
+         * 1280*h lands them in the wrong places and the saved video comes back
+         * with horizontal stripes. Same fault, same fix as the decoder side: use
+         * the pitch the allocation actually has.
+         *
+         * surfaceStride() bounds-checks the handle (it returns w unless the
+         * stride is within w+4096), so a buffer with an unexpected layout still
+         * falls back to the packed write. */
+        const int realStride = surfaceStride(*dst->buffer, (int)dst->stream->width);
+        if (realStride > 0 && (size_t)realStride != ycbcr.ystride) {
+            const int oh = (int)dst->stream->height;
+            uint8_t* yBase = static_cast<uint8_t*>(ycbcr.y);
+            const size_t ySize = (size_t)realStride * oh;
+            const size_t cSize = (size_t)(realStride / 2) * (oh / 2);
+            static int strideLogged = 0;
+            if (strideLogged < 3) {
+                strideLogged++;
+                ALOGI("writeYuvFromRgba: reported stride %zu, allocation %d - using %d",
+                      (size_t)ycbcr.ystride, realStride, realStride);
+            }
+            ycbcr.ystride = (size_t)realStride;
+            ycbcr.cstride = (size_t)(realStride / 2);
+            ycbcr.y = yBase;
+            ycbcr.cr = yBase + ySize;
+            ycbcr.cb = yBase + ySize + cSize;
+        }
         rgbaToYuv420Scaled(rgba, sw, sh,
                            (int)dst->stream->width, (int)dst->stream->height, &ycbcr,
                            flipV);

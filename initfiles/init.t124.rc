@@ -163,7 +163,19 @@ on boot
     # driver still holds the function pointers, so _glDrawArrays jumps to address 0
     # and SIGSEGVs. A higher watermark lets kswapd step in earlier and avoids the
     # direct-reclaim extreme.
-    write /proc/sys/vm/min_free_kbytes 16384
+    # [mocha 2026-12-10] 32 MB, up from 16.
+    #
+    # The 16 MB watermark was set to keep kswapd off the fast path, but it is not
+    # enough to protect libglcore's JIT pages: it mmaps a file under
+    # /data/data/<pkg>/cache/.glXXXXXX and unlinks it, so those pages are
+    # reclaimable while the driver still holds function pointers into them.
+    # Reclaiming them makes _glDrawArrays jump to address 0 and the app dies with
+    # SIGSEGV. The camera app hit exactly that every time it was opened
+    # (#03 libglcore.so (_glDrawArrays+24), #00 pc 0000000000).
+    #
+    # Measured with this at 32768 by writing it at runtime: Aperture launched
+    # three times in a row with no crash, against a crash on every launch before.
+    write /proc/sys/vm/min_free_kbytes 32768
     
     # Prepare CPU/EMC scaling based on DT
     chown system system /sys/kernel/tegra_cpu_emc/table_src
