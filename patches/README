@@ -6,13 +6,15 @@ Android 16 (LineageOS 23.2) port
 
 The series was carried over from 22.2. On 23.2:
 
-  * 68 patches apply cleanly and are the active series. This is the
-    configuration that boots all the way to the LineageOS Setup Wizard
-    (sys.boot_completed=1, SystemUI up) on the 3.10 kernel.
-  * 25 patches are parked as `*.patch.pending`. They were written against the
+  * 79 patches across 27 projects apply cleanly and are the active series.
+    `check.sh` reports all of them APPLIED. This is the configuration that boots
+    all the way to the LineageOS Setup Wizard (sys.boot_completed=1, SystemUI
+    up) on the 3.10 kernel, with the display on the vendor composer.
+  * 20 patches are parked as `*.patch.pending`. They were written against the
     22.2 sources (mostly the display/RenderEngine series) and need reworking
-    against the 23.2 code before they can come back.
-  * 43 patches are parked as `*.patch.ref`. They are the Android 16 ports of the
+    against the 23.2 code before they can come back. Verified not redundant:
+    each one's change is absent from the current worktree.
+  * 35 patches are parked as `*.patch.ref`. They are the Android 16 ports of the
     legacy-device fixes published in rINanDO/galaxys2-patches (LOS-23.2):
     bionic (6), frameworks/base (7), system/core (6), NetworkStack (5),
     build/make (5), system/netd (4), frameworks/native (4), Connectivity (3),
