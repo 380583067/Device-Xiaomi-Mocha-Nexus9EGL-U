@@ -1575,6 +1575,22 @@ static int32_t SetLayerBuffer(hwc2_device_t *device, hwc2_display_t display,
     }
   }
 
+  /* [mocha 2026-12-11] A headless display has no pipeline, and GetPipe() is
+   * *pipeline_. This line reached it anyway and died reading offset 0x8 - which
+   * llvm-symbolizer resolved to shared_ptr<DisplayPipeline>::get() at this very
+   * line, and the guarded probe just above it proved the display was headless
+   * (it skipped its own GetPipe() and did not crash).
+   *
+   * So the operative fact is that HwcDisplay::Init() refused the pipeline and
+   * SetPipeline fell back. Everything downstream has been crashing on the
+   * consequences; refusing the buffer here keeps the composer alive so that
+   * refusal can be read in the log instead of inferred from a fault address. */
+  if (idisplay->IsInHeadlessMode()) {
+    ALOGE("SetLayerBuffer on a headless display %" PRIu64
+          "; the pipeline never initialised", display);
+    return static_cast<int32_t>(HWC2::Error::BadDisplay);
+  }
+
   auto lp = h2l->HandleNextBuffer(buffer, acquire_fence,
                                   *idisplay->GetPipe().importer);
   if (!lp) {

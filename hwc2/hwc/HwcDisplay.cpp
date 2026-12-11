@@ -1477,7 +1477,19 @@ void HwcDisplay::SetPipeline(std::shared_ptr<DisplayPipeline> pipeline) {
   }
 
   if (!success && pipeline_ != nullptr) {
+    /* [mocha 2026-12-11] Say it to a file as well as to logcat. This message is
+     * the whole answer to why the display ends up headless - and headless is in
+     * turn why SetLayerBuffer, SetClientTarget and the rest dereference a null
+     * pipeline - but on this board the composer restarts every few seconds while
+     * the system is coming up, and the boot spam pushes a single ALOGE out of
+     * the buffer before anyone reads it. A file does not rotate. */
     ALOGE("Failed to init the display pipeline; falling back to headless.");
+    if (FILE *f = fopen("/data/misc/hwc_init_failure.txt", "we")) {
+      fprintf(f, "display %d: pipeline init failed after %d attempt(s)\n"
+                 "handle=%" PRIu64 "\n",
+              (int)handle_, 3 /* attempts */, (uint64_t)handle_);
+      fclose(f);
+    }
     /* The fallback restates, field by field, the state the headless
      * branch of Init builds. Deinit alone is not enough: the failed Init
      * may have left real configs behind, with the active id still
