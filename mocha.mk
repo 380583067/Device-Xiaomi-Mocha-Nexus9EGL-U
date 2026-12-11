@@ -291,6 +291,12 @@ TARGET_SCREEN_HEIGHT := 2048
 TARGET_SCREEN_WIDTH := 1536
 TARGET_TEGRA_VERSION := t124
 
+# [mocha 2026-12-11] composer@2.4-service loads hwcomposer.tegra as a passthrough
+# HWC2 implementation. The reference build on this hardware pairs exactly these,
+# and also ships hwcvk.tegra - the composer's own GPU path, which lets it draw
+# the client range itself instead of handing every buffer to SurfaceFlinger.
+# (Note to self: no comment lines inside this continued list - make reads them as
+# the end of the variable and the product spec disappears.)
 PRODUCT_PACKAGES += \
     android.hardware.graphics.allocator@2.0-impl \
     android.hardware.graphics.allocator@2.0-service \

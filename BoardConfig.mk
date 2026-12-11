@@ -16,6 +16,21 @@
 
 # Path
 LOCAL_PATH := device/xiaomi/mocha
+# [mocha 2026-12-11] The source composer must not touch VIC.
+#
+# libnvddk_vic.so SIGSEGVs inside NvDdkVicCreateSession on this board - it
+# writes through a NULL pointer before it can return an error, the same NvRm
+# generation break that makes Vulkan unusable. Opening a VIC session takes the
+# composer down with it:
+#
+#   #00 libnvddk_vic.so (NvDdkVicCreateSession+172)
+#   #03 hwcomposer.tegra.so (TegraDisplayPipeline::...)
+#
+# HWC_TEGRA_NO_VIC makes the composer skip the plane merger and capture and
+# compose through window planes instead. The reference build does not need this
+# because its libnvddk_vic works; ours crashed 600+ times in one boot without it.
+TARGET_HWC_NO_VIC := true
+
 BOARD_VENDOR := Xiaomi
 
 # apex
