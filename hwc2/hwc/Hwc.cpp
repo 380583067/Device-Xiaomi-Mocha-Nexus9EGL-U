@@ -241,8 +241,13 @@ bool Hwc::Init() {
   if (BufferInfoGetter::GetInstance() == nullptr) {
     auto getter = device_->GetBackend().CreateBufferInfoGetter();
     if (!getter) {
-      ALOGE("Backend has no way to read a buffer");
-      return false;
+      /* [mocha 2026-12-11] Do not take the composer down over this. A composer
+       * that initialises and refuses buffers can be diagnosed; one that returns
+       * an error here makes SurfaceFlinger retry into a loop that buries the
+       * reason under tombstones. */
+      ALOGE("Backend has no way to read a buffer; continuing without a getter");
+    } else {
+      BufferInfoGetter::Init(std::move(getter));
     }
     BufferInfoGetter::Init(std::move(getter));
   }

@@ -193,6 +193,14 @@ PRODUCT_PROPERTY_OVERRIDES += \
 # the blob's NvCameraHal), so copying them to /vendor/etc/ left the blob without
 # config and camera init failed. Copy them to system/etc/ instead, same as
 # Dargons10/Device-Xiaomi-Mocha-Nexus9EGL-S.
+# [mocha 2026-12-11] The Vulkan ICD manifest. vulkan.tegra.so and the whole
+# libnvrm family are in the image, but nothing told the loader they exist:
+# /vendor/etc/vulkan/icd.d/ was absent, so vkCreateInstance failed with no
+# driver to load and the composer fell back to "no GPU executor". The composer's
+# own GPU path (hwcvk.tegra) needs this to come up.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/vulkan/vulkan.tegra.json:$(TARGET_COPY_OUT_VENDOR)/etc/vulkan/icd.d/vulkan.tegra.json
+
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/camera/nvcamera.conf:system/etc/nvcamera.conf \
     $(LOCAL_PATH)/camera/model_frontal.xml:system/etc/model_frontal.xml

@@ -169,7 +169,17 @@ class Hwc2DeviceLayer : public FrontendLayerBase {
      * getter's own memory of its shape -- and a buffer refused is refused
      * again in microseconds, once per frame, which is what it costs to be
      * asked again the moment the answer changes. */
-    auto bo_info = BufferInfoGetter::GetInstance()->GetBoInfo(buffer_handle);
+    /* [mocha 2026-12-11] BufferInfoGetter::GetInstance() is null when the
+     * platform getter could not be built, and every caller used to take its
+     * result on faith: one null, one virtual call, and the composer died with a
+     * read at offset 8. Refusing the buffer instead lets the composer live and
+     * the refusal be seen, which is worth more than the crash was. */
+    auto *getter = BufferInfoGetter::GetInstance();
+    if (getter == nullptr) {
+      ALOGE("no buffer info getter; refusing every buffer");
+      return std::nullopt;
+    }
+    auto bo_info = getter->GetBoInfo(buffer_handle);
     if (!bo_info) {
       return std::nullopt;
     }
