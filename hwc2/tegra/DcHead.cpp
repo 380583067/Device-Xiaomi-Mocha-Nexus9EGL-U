@@ -358,9 +358,23 @@ static struct tegra_dc_ext_flip_4 enclose(
     return request;
 }
 
+/* [mocha 2026-12-12] Which refusal it is, to a file. DcHead::test has two ways
+ * to say no and the difference decides the fix: an empty window list (the
+ * modeset carries no layers) or the controller refusing the bandwidth proposal.
+ * logcat cannot hold the line - the composer restarts every few seconds while
+ * the system boots - so it goes where the rest of this investigation went. */
+static void noteDcTest(const char *what, long value) {
+    if (FILE *f = fopen("/data/misc/hwc_dctest.txt", "ae")) {
+        fprintf(f, "%s (%ld)\n", what, value);
+        fclose(f);
+    }
+}
+
 int DcHead::test(const std::vector<Window> &windows) {
-    if (windows.empty())
+    if (windows.empty()) {
+        noteDcTest("test: empty window list", 0);
         return -EINVAL;
+    }
 
     std::vector<struct tegra_dc_ext_flip_windowattr> attrs = describe(windows);
     struct tegra_dc_ext_flip_4 proposal = enclose(attrs);
@@ -376,6 +390,7 @@ int DcHead::test(const std::vector<Window> &windows) {
      * fourth and copies all 40. The head is the same bytes either way. */
     if (ioctl(mFd.get(), TEGRA_DC_EXT_SET_PROPOSED_BW_3, &proposal) < 0) {
         int err = -errno;
+        noteDcTest("test: SET_PROPOSED_BW_3 refused, errno", (long)errno);
         HWC_LOGD("head %d: %zu window(s) will not fit: %s", mIndex,
                  windows.size(), strerror(-err));
         return err;
