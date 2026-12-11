@@ -85,6 +85,17 @@ on init
     setprop ro.hardware.keystore tegra
 
 on post-fs-data
+    # [mocha 2026-12-11] Turn on the source composer's two explanation switches.
+    #
+    # Both are latched once per process (Logging.cpp reads them into a static
+    # bool), and HWC_TRACE_ENABLED guards the per-frame ones. What they buy is
+    # the only account of why HwcDisplay::Init() refuses a pipeline - and that
+    # refusal is what turns into the crash chain: Init fails, SetPipeline nulls
+    # pipeline_, the display goes headless, and every later GetPipe() call
+    # dereferences null. Fixing those call sites one by one is treating the
+    # symptom; this is how the cause gets named.
+    setprop vendor.hwc.trace 1
+    setprop vendor.hwc.explain 1
     # Camera fix: NvcImager_Open in the NVIDIA camera blob hard-codes "/dev/camera"
     # while the Tegra kernel registers /dev/camera.pcl (chr 10:53). The device tree
     # used to mkdir /dev/camera in "on init", which made the blob log "Is a directory"

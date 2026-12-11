@@ -419,7 +419,7 @@ void Hwc::RequestHdcpNegotiation(DisplayHandle display_handle) {
    * A headless display has no connector to negotiate over, so there is nothing
    * to do; the real failure is logged by SetPipeline, not lost here as a
    * crash. */
-  if (!display->HasPipeline()) {
+  if (display->IsInHeadlessMode()) {
     return;
   }
 
