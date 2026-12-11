@@ -1637,11 +1637,27 @@ void HwcDisplay::InitHdrSupported() {
                        forced_color_mode_.value() != ColorMode::kNative));
 }
 
+
+/* [mocha 2026-12-11] One line per Init() refusal, to a file.
+ *
+ * The pipeline init fails on this board and the display falls back to headless,
+ * which then makes every HWC2 entry point dereference a null pipeline. Which of
+ * the refusals inside Init() it is could not be read from logcat - the composer
+ * restarts every few seconds while the system boots and the line is gone before
+ * anyone looks. A file survives that. */
+static void noteInitFailure(const char *stage, int value) {
+  if (FILE *f = fopen("/data/misc/hwc_init_failure.txt", "ae")) {
+    fprintf(f, "Init refused at: %s (%d)\n", stage, value);
+    fclose(f);
+  }
+}
+
 bool HwcDisplay::Init() {
   if (!is_virtual_) {
     vsync_worker_ = VSyncWorker::CreateInstance(pipeline_);
     if (!vsync_worker_) {
       ALOGE("Failed to create event worker for d=%d\n", int(handle_));
+      noteInitFailure("vsync_worker", 0);
       return false;
     }
   }
@@ -1711,6 +1727,7 @@ bool HwcDisplay::Init() {
     auto ret = connector->UpdateModes();
     if (ret != 0) {
       ALOGE("Failed to update display modes with error: %d", ret);
+      noteInitFailure("UpdateModes", ret);
       return false;
     }
 
@@ -1723,6 +1740,7 @@ bool HwcDisplay::Init() {
     auto configs = configs_generator_.GenerateDisplayConfigs(*connector,
                                                              params);
     if (!configs) {
+      noteInitFailure("GenerateDisplayConfigs", 0);
       return false;
     }
     configs_ = std::move(*configs);
@@ -1733,9 +1751,12 @@ bool HwcDisplay::Init() {
   InitWcgSupported();
   InitHdrSupported();
 
-  if (SetConfig(configs_.preferred_config_id) !=
-      HwcDisplay::ConfigError::kNone) {
-    return false;
+  {
+    auto config_err = SetConfig(configs_.preferred_config_id);
+    if (config_err != HwcDisplay::ConfigError::kNone) {
+      noteInitFailure("SetConfig", (int)config_err);
+      return false;
+    }
   }
 
   if (!IsInHeadlessMode() && GetPipe().connector->Get()->IsInternal()) {
