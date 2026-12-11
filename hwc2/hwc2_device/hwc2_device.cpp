@@ -1544,6 +1544,27 @@ static int32_t SetLayerBuffer(hwc2_device_t *device, hwc2_display_t display,
 
   auto h2l = GetHwc2DeviceLayer(*ilayer);
 
+  /* [mocha 2026-12-11] Probe. This call crashes with a read at offset 0x8, which
+   * is what a null pointer's member access looks like; the candidates are the
+   * layer wrapper, the display's pipeline and the buffer-info getter, and a
+   * crash address cannot tell them apart. Ask once, guarded, so a null pipeline
+   * cannot take the process down before the answer is printed.
+   * Remove once the culprit is known. */
+  {
+    static bool probed = false;
+    if (!probed) {
+      probed = true;
+      ALOGE("HWC probe: ilayer=%p display=%p h2l=%p headless=%d getter=%p buf=%p",
+            (void*)ilayer, (void*)idisplay, (void*)h2l.get(),
+            (int)idisplay->IsInHeadlessMode(),
+            (void*)BufferInfoGetter::GetInstance(), (void*)buffer);
+      if (!idisplay->IsInHeadlessMode()) {
+        ALOGE("HWC probe: pipe importer=%p",
+              (void*)idisplay->GetPipe().importer);
+      }
+    }
+  }
+
   auto lp = h2l->HandleNextBuffer(buffer, acquire_fence,
                                   *idisplay->GetPipe().importer);
   if (!lp) {
