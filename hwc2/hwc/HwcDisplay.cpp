@@ -1484,7 +1484,11 @@ void HwcDisplay::SetPipeline(std::shared_ptr<DisplayPipeline> pipeline) {
      * the system is coming up, and the boot spam pushes a single ALOGE out of
      * the buffer before anyone reads it. A file does not rotate. */
     ALOGE("Failed to init the display pipeline; falling back to headless.");
-    if (FILE *f = fopen("/data/misc/hwc_init_failure.txt", "we")) {
+    /* Append, not truncate: Init() already appended the stage it refused at,
+     * once per attempt, and "we" here threw all of it away and left only this
+     * line - which is why three runs in a row reported the failure without ever
+     * naming it. */
+    if (FILE *f = fopen("/data/misc/hwc_init_v2.txt", "ae")) {
       fprintf(f, "display %d: pipeline init failed after %d attempt(s)\n"
                  "handle=%" PRIu64 "\n",
               (int)handle_, 3 /* attempts */, (uint64_t)handle_);
@@ -1646,7 +1650,7 @@ void HwcDisplay::InitHdrSupported() {
  * restarts every few seconds while the system boots and the line is gone before
  * anyone looks. A file survives that. */
 static void noteInitFailure(const char *stage, int value) {
-  if (FILE *f = fopen("/data/misc/hwc_init_failure.txt", "ae")) {
+  if (FILE *f = fopen("/data/misc/hwc_init_v2.txt", "ae")) {
     fprintf(f, "Init refused at: %s (%d)\n", stage, value);
     fclose(f);
   }
