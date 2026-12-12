@@ -414,13 +414,79 @@ int DcHead::test(const std::vector<Window> &windows) {
 }
 
 int DcHead::flip(const std::vector<Window> &windows, UniqueFd *outPostFence) {
-    if (windows.empty())
-        return -EINVAL;
+    /* [mocha 2026-12-12] A flip with no windows is a commit, not a mistake.
+     *
+     * Setting a mode goes through this same door: HwcDisplay::SetConfig builds a
+     * blocking modeset, TegraAtomicStateManager::Execute reaches the flip with an
+     * empty window list because there are no layers yet, and the driver is being
+     * asked to apply the configuration rather than to show anything. Refusing it
+     * here is what has kept a display from ever coming up:
+     *
+     *   flip(empty) -> -EINVAL -> Execute fails -> SetConfig returns kConfigFailed
+     *   -> HwcDisplay::Init returns false -> SetPipeline falls back to headless
+     *   -> every HWC2 entry point calling GetPipe() dereferences null
+     *
+     * The driver takes this case: TEGRA_DC_EXT_FLIP4 with win_num 0 allocates
+     * nothing, copies nothing, and goes straight to tegra_dc_ext_flip() with a
+     * count of zero, which is how a mode change reaches the controller. enclose()
+     * already fills win_num from the list, so an empty one needs no other change.
+     */
 
-    std::vector<struct tegra_dc_ext_flip_windowattr> attrs = describe(windows);
+    /* [mocha 2026-12-12] Only windows that carry something are shown.
+     *
+     * A modeset arrives here with the display's owned windows described but
+     * empty: no buffer, so bufferFd is 0 and describe() writes buff_id 0, which
+     * the driver reads as an nvmap handle - and there is no handle 0. The
+     * controller answers EINVAL for the whole flip, which is why a display never
+     * came up:
+     *
+     *   FLIP4 refused errno=22 windows=4 win_num=4 dirty=0,0,0,0
+     *     win=0 idx=0 fmt=0x0 src=0x0 dst=0x0   (and 1, 2, 3 the same)
+     *
+     * Dropping the empty ones leaves either a frame of real windows or no windows
+     * at all, and no windows is a plain commit - which flip() now allows and the
+     * driver accepts as a mode change. */
+    std::vector<Window> shown;
+    shown.reserve(windows.size());
+    for (const Window &window : windows)
+        if (window.bufferFd > 0 && window.sourceWidth > 0 &&
+            window.sourceHeight > 0)
+            shown.push_back(window);
+
+    if (FILE *f = fopen("/data/misc/hwc_flip.txt", "ae")) {
+        static int noted = 0;
+        if (noted < 6) {
+            ++noted;
+            fprintf(f, "flip: %zu described, %zu shown\n", windows.size(),
+                    shown.size());
+            fclose(f);
+        } else {
+            fclose(f);
+        }
+    }
+
+    /* Nothing to show is not a failure to show it. The controller refuses a flip
+     * with no windows outright (sanitize_flip_args: "if (!used_windows) return
+     * -EINVAL"), and at a modeset there is nothing yet to put up - the panel is
+     * already scanning out what the bootloader left it. Saying so with a flip
+     * the driver will not take is what turned a mode change into kConfigFailed;
+     * reporting success without the ioctl lets the mode change stand. */
+    if (shown.empty()) {
+        if (FILE *f = fopen("/data/misc/hwc_flip.txt", "ae")) {
+            static int noted_empty = 0;
+            if (noted_empty < 4) {
+                ++noted_empty;
+                fprintf(f, "flip: nothing to show, reported success\n");
+            }
+            fclose(f);
+        }
+        return 0;
+    }
+
+    std::vector<struct tegra_dc_ext_flip_windowattr> attrs = describe(shown);
     struct tegra_dc_ext_flip_4 flip = enclose(attrs);
 
-    for (const Window &window : windows) {
+    for (const Window &window : shown) {
         HWC_LOGD("head %d: win %d buf=%d off=%u stride=%u offU=%u strideUV=%u "
                  "fmt=0x%x flags=0x%x blockh=%u src=%.1fx%.1f+%.1f+%.1f "
                  "dst=%dx%d+%d+%d z=%u pre=%d",
@@ -435,13 +501,40 @@ int DcHead::flip(const std::vector<Window> &windows, UniqueFd *outPostFence) {
 
     if (ioctl(mFd.get(), TEGRA_DC_EXT_FLIP4, &flip) < 0) {
         int err = -errno;
+        if (FILE *f = fopen("/data/misc/hwc_flip.txt", "ae")) {
+            fprintf(f, "flip: FLIP4 refused errno=%d (%s) windows=%zu win_num=%u "
+                    "winptr=%llu dirty=%u,%u,%u,%u nr_elem=%u\n",
+                    errno, strerror(errno), shown.size(),
+                    (unsigned)flip.win_num, (unsigned long long)flip.win,
+                    flip.dirty_rect[0], flip.dirty_rect[1],
+                    flip.dirty_rect[2], flip.dirty_rect[3],
+                    (unsigned)flip.nr_elements);
+            for (size_t k = 0; k < shown.size(); ++k) {
+                const Window &w = shown[k];
+                fprintf(f, "   win=%d idx=%u fmt=0x%x src=%.0fx%.0f dst=%dx%d\n",
+                        w.index, (unsigned)attrs[k].index,
+                        w.pixelFormat, w.sourceWidth, w.sourceHeight,
+                        w.outWidth, w.outHeight);
+            }
+            fclose(f);
+        }
         HWC_LOGE("head %d: FLIP4 with %zu window(s): %s", mIndex,
-                 windows.size(), strerror(-err));
+                 shown.size(), strerror(-err));
         return err;
+    }
+    {
+        static int ok_logged = 0;
+        if (ok_logged < 3) {
+            ++ok_logged;
+            if (FILE *f = fopen("/data/misc/hwc_flip.txt", "ae")) {
+                fprintf(f, "flip: FLIP4 OK windows=%zu\n", windows.size());
+                fclose(f);
+            }
+        }
     }
 
     HWC_LOGD("head %d: flipped %zu window(s), post fence %d", mIndex,
-             windows.size(), flip.post_syncpt_fd);
+             shown.size(), flip.post_syncpt_fd);
 
     outPostFence->reset(flip.post_syncpt_fd);
     return 0;

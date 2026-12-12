@@ -1399,6 +1399,15 @@ std::string HowDrawn(bool reused, bool drawn, const partial::Plan &plan) {
 
 }  // namespace
 
+/* [mocha 2026-12-12] Every way Execute can answer, to a file. Guessing which
+ * return fired has cost several rounds; this records them all in order. */
+static void noteExec(const char *what, long value) {
+    if (FILE *f = fopen("/data/misc/hwc_exec.txt", "ae")) {
+        fprintf(f, "%s (%ld)\n", what, value);
+        fclose(f);
+    }
+}
+
 int TegraAtomicStateManager::Execute(const AtomicRequest &request,
                                      AtomicCommitResult *out_result) {
   const auto &tegra = static_cast<const TegraAtomicRequest &>(request);
@@ -1416,6 +1425,7 @@ int TegraAtomicStateManager::Execute(const AtomicRequest &request,
   if (tegra.GetPowerMode() && *tegra.GetPowerMode() == PowerMode::kOn) {
     int err = SetPowered(true);
     if (err) {
+      noteExec("Execute: SetPowered(true) failed", err);
       /* A frame abandoned before anything was drawn or shown -- but a
        * frame nobody judged all the same. See ForgetMerge. */
       ForgetMerge();
@@ -1423,7 +1433,9 @@ int TegraAtomicStateManager::Execute(const AtomicRequest &request,
     }
   }
 
+  noteExec("Execute: entering, hasComposition", (long)tegra.HasComposition());
   if (!tegra.HasComposition()) {
+    noteExec("Execute: no composition, powerMode", tegra.GetPowerMode() ? (long)*tegra.GetPowerMode() : -1);
     /* A commit with no frame is a frame nobody judged -- see ForgetMerge. */
     ForgetMerge();
     if (tegra.GetPowerMode() && *tegra.GetPowerMode() != PowerMode::kOn)
@@ -1464,6 +1476,7 @@ int TegraAtomicStateManager::Execute(const AtomicRequest &request,
     DropPendingMerge();
   if (!merge.layers.empty()) {
     if (vic_ == nullptr || scratch_ == nullptr) {
+      noteExec("Execute: no engine, vic/scratch", (long)(vic_ == nullptr) * 2 + (scratch_ == nullptr));
       ALOGE("a frame was planned for an engine this display has not got");
       return -EINVAL;
     }

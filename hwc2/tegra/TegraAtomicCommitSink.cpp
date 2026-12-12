@@ -44,7 +44,13 @@ bool BuildRequests(
     const std::vector<std::pair<AtomicStateManager *, AtomicCommitArgs>> &args,
     std::vector<std::pair<TegraAtomicStateManager *,
                           std::unique_ptr<AtomicRequest>>> *out) {
+  /* [mocha 2026-12-12] A commit with no inputs builds no request, and the sink
+   * then reports an empty success -- which is not what SetConfig is seeing. */
   for (auto &[state_manager, arg] : args) {
+    if (FILE *f = fopen("/data/misc/hwc_exec.txt", "ae")) {
+      fprintf(f, "BuildRequests: HasInputs=%d\n", (int)arg.HasInputs());
+      fclose(f);
+    }
     if (!arg.HasInputs())
       continue;
 

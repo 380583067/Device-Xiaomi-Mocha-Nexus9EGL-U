@@ -819,6 +819,11 @@ HwcDisplay::ConfigError HwcDisplay::SetConfig(ConfigId config) {
   if (const auto result = ExecuteAtomicCommit(commit_args);
       !result.IsSuccess()) {
     ALOGE("Blocking config failed with err=%d.", result.GetStatus().error_code);
+    if (FILE *f = fopen("/data/misc/hwc_setcfg.txt", "ae")) {
+      fprintf(f, "SetConfig failed: error_code=%d\n",
+              result.GetStatus().error_code);
+      fclose(f);
+    }
     return HwcDisplay::ConfigError::kConfigFailed;
   }
 
