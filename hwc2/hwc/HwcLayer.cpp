@@ -289,30 +289,35 @@ bool HwcLayer::LivenessWouldChange() const {
    * framebuffer in the active slot.
  */
 bool HwcLayer::IsLayerUsableAsDevice() const {
-  /* [mocha 2026-12-12] Every layer is going to the GPU and SurfaceFlinger says
-   * so for every frame (usesDeviceComposition=false). This is the predicate the
-   * planner consults about each one, so record which half of it says no. */
+  /* [mocha 2026-12-12] Every layer still reaches the planner without a buffer
+   * and is sent to the GPU. Two states say no here; count both without limit so
+   * the proportions are real - the earlier capped version reported only the
+   * first few and could not tell "always" from "at startup". */
+  static std::atomic<uint32_t> no_buf{0};
+  static std::atomic<uint32_t> no_fb{0};
+  static std::atomic<uint32_t> ok{0};
+
   if (!has_buffer_set_) {
-    static int noted_nb = 0;
-    if (noted_nb < 4 && (++noted_nb, true)) {
-      if (FILE *f = fopen("/data/misc/hwc_usable.txt", "ae")) {
-        fprintf(f, "usable: no buffer set\n");
+    if (no_buf.fetch_add(1) % 200u == 0u) {
+      if (FILE *f = fopen("/data/misc/hwc_usable.txt", "we")) {
+        fprintf(f, "no buffer set: %u\nfb null:      %u\nusable:       %u\n",
+                no_buf.load(), no_fb.load(), ok.load());
         fclose(f);
       }
     }
     return false;
   }
   if (layer_data_.fb == nullptr) {
-    static int noted_fb = 0;
-    if (noted_fb < 6 && (++noted_fb, true)) {
-      if (FILE *f = fopen("/data/misc/hwc_usable.txt", "ae")) {
-        fprintf(f, "usable: fb null, fmt=%d sf_type=%d\n",
-                0, (int)GetSfType());
+    if (no_fb.fetch_add(1) % 200u == 0u) {
+      if (FILE *f = fopen("/data/misc/hwc_usable.txt", "we")) {
+        fprintf(f, "no buffer set: %u\nfb null:      %u\nusable:       %u\n",
+                no_buf.load(), no_fb.load(), ok.load());
         fclose(f);
       }
     }
     return false;
   }
+  ok.fetch_add(1);
   return true;
 }
 
