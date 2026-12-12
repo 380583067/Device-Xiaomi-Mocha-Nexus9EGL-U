@@ -405,6 +405,18 @@ int DcHead::test(const std::vector<Window> &windows) {
     if (ioctl(mFd.get(), TEGRA_DC_EXT_SET_PROPOSED_BW_3, &proposal) < 0) {
         int err = -errno;
         noteDcTest("test: SET_PROPOSED_BW_3 refused, errno", (long)errno);
+        if (FILE *f = fopen("/data/misc/hwc_bw.txt", "ae")) {
+            static int noted = 0;
+            if (noted < 6) {
+                ++noted;
+                fprintf(f, "bw refused: win_num=%u limit=%d indices=",
+                        (unsigned)proposal.win_num, 5 /* DC_N_WINDOWS */);
+                for (size_t k = 0; k < windows.size(); ++k)
+                    fprintf(f, "%d,", windows[k].index);
+                fprintf(f, "\n");
+            }
+            fclose(f);
+        }
         HWC_LOGD("head %d: %zu window(s) will not fit: %s", mIndex,
                  windows.size(), strerror(-err));
         return err;

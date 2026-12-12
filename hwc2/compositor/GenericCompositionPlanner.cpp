@@ -265,6 +265,17 @@ auto GenericCompositionPlanner::ValidateDisplay(
 
   // Final fallback: convert all layers to client composition.
   if (!success) {
+    /* [mocha 2026-12-12] This is the branch that sends every layer to the GPU.
+     * validate_and_test() refused the plan and nothing says why, so record the
+     * error the commit sink answered with along with the split that was tried. */
+    if (FILE *f = fopen("/data/misc/hwc_planner.txt", "ae")) {
+        fprintf(f, "plan refused: err=%d layers=%zu device=%zu client_start=%zu "
+                   "client_size=%zu cursor=%d\n",
+                commit_status.error_code, layers.size(),
+                layers.size() - std::min(layers.size(), client_size),
+                client_start, client_size, cursor_layer != nullptr);
+        fclose(f);
+    }
     validated_composition = GetFlattenedComposition(layers,
                                                     FlattenReason::
                                                         kValidateFailed);
@@ -354,11 +365,50 @@ bool GenericCompositionPlanner::IsClientLayer(const ICompositorDisplay* display,
    * can be shown by no window as it is meant to look. It goes to the
    * client range: drawn by the composer's GPU executor where there is one,
    * and by the client, which knows the effect too, where there is not. */
-  return layer->GetLayerData().effects.Any() ||
-         !HardwareSupportsLayerType(layer->GetSfType()) ||
-         !layer->IsLayerUsableAsDevice() || display->CtmByGpu() ||
-         (layer->GetLayerData().pi.RequireScalingOrPhasing() &&
-          display->ForcedScalingWithGpu());
+  /* [mocha 2026-12-12] Which of the five says client, per layer, once. The plan
+   * that reaches SurfaceFlinger puts every layer on the GPU and none of the
+   * fallbacks fire, so the verdict is being reached here. */
+  const bool has_effect = layer->GetLayerData().effects.Any();
+  /* [mocha 2026-12-12] A request for client composition is not a refusal of the
+   * hardware.
+   *
+   * This line used to ask HardwareSupportsLayerType() about the type SurfaceFlinger
+   * asked for, which admits only kDevice and kCursor - so a layer arriving as
+   * kClient could never become anything else. That closed a loop on the first
+   * boot: before the buffer getter worked every layer was refused here, SF was
+   * told client, and from the next frame on SF asked for client, which this
+   * predicate read as "cannot be shown by a window". Measured once the getter was
+   * fixed and the layer was otherwise perfect:
+   *
+   *   client=1 effect=0 type_ok=0 usable=1 ctm=0 scaling=0 sfType=1
+   *
+   * usable=1: the buffer was fine, the only thing holding it back was its own
+   * history. Only the types that describe something other than a buffer layer
+   * stay refused here; kClient is a preference to be reconsidered, which is what
+   * validation is for. */
+  const auto sf_type = layer->GetSfType();
+  const bool type_ok = HardwareSupportsLayerType(sf_type) ||
+                       sf_type == CompositionType::kClient;
+  const bool usable = layer->IsLayerUsableAsDevice();
+  const bool ctm_gpu = display->CtmByGpu();
+  const bool scaling_gpu = layer->GetLayerData().pi.RequireScalingOrPhasing() &&
+                           display->ForcedScalingWithGpu();
+  const bool is_client = has_effect || !type_ok || !usable || ctm_gpu ||
+                         scaling_gpu;
+
+  {
+    static std::atomic<uint32_t> noted{0};
+    if (noted.fetch_add(1) % 150u == 0u) {
+      if (FILE *f = fopen("/data/misc/hwc_clientlayer.txt", "we")) {
+        fprintf(f, "client=%d effect=%d type_ok=%d usable=%d ctm=%d scaling=%d "
+                   "sfType=%d\n",
+                (int)is_client, (int)has_effect, (int)type_ok, (int)usable,
+                (int)ctm_gpu, (int)scaling_gpu, (int)layer->GetSfType());
+        fclose(f);
+      }
+    }
+  }
+  return is_client;
 }
 
 bool GenericCompositionPlanner::HardwareSupportsLayerType(
