@@ -41,6 +41,21 @@ void BufferInfoGetter::Init(std::unique_ptr<BufferInfoGetter> getter) {
 }
 
 BufferInfoGetter *BufferInfoGetter::GetInstance() {
+  /* [mocha 2026-12-12] Build the default getter on first ask if nobody stored
+   * one. Hwc::Init does store one - it reports non-null straight afterwards - yet
+   * the layer path asks here and finds nothing, and every buffer is refused for
+   * it, which is why every layer ends up on the GPU. Rather than chase which
+   * copy of this global each caller resolves, ask the platform once here: the
+   * answer is cheap, and a getter built twice is a dropped second one, not a
+   * wrong answer. */
+  if (g_buffer_info_getter == nullptr) {
+    g_buffer_info_getter = LegacyBufferInfoGetter::CreateInstance();
+    if (FILE *f = fopen("/data/misc/hwc_getter.txt", "ae")) {
+      fprintf(f, "lazy GetInstance -> %s\n",
+              g_buffer_info_getter ? "non-null" : "NULL");
+      fclose(f);
+    }
+  }
   return g_buffer_info_getter.get();
 }
 
@@ -70,7 +85,15 @@ int LegacyBufferInfoGetter::Init() {
       reinterpret_cast<const hw_module_t **>(&gralloc_));
   if (ret != 0) {
     ALOGE("Failed to open gralloc module");
+    if (FILE *f = fopen("/data/misc/hwc_getter.txt", "ae")) {
+      fprintf(f, "hw_get_module(gralloc) failed: %d\n", ret);
+      fclose(f);
+    }
     return ret;
+  }
+  if (FILE *f = fopen("/data/misc/hwc_getter.txt", "ae")) {
+    fprintf(f, "hw_get_module ok: %s\n", gralloc_->common.name);
+    fclose(f);
   }
 
   ALOGI("Using %s gralloc module: %s\n", gralloc_->common.name,

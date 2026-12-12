@@ -289,10 +289,31 @@ bool HwcLayer::LivenessWouldChange() const {
    * framebuffer in the active slot.
  */
 bool HwcLayer::IsLayerUsableAsDevice() const {
+  /* [mocha 2026-12-12] Every layer is going to the GPU and SurfaceFlinger says
+   * so for every frame (usesDeviceComposition=false). This is the predicate the
+   * planner consults about each one, so record which half of it says no. */
   if (!has_buffer_set_) {
+    static int noted_nb = 0;
+    if (noted_nb < 4 && (++noted_nb, true)) {
+      if (FILE *f = fopen("/data/misc/hwc_usable.txt", "ae")) {
+        fprintf(f, "usable: no buffer set\n");
+        fclose(f);
+      }
+    }
     return false;
   }
-  return layer_data_.fb != nullptr;
+  if (layer_data_.fb == nullptr) {
+    static int noted_fb = 0;
+    if (noted_fb < 6 && (++noted_fb, true)) {
+      if (FILE *f = fopen("/data/misc/hwc_usable.txt", "ae")) {
+        fprintf(f, "usable: fb null, fmt=%d sf_type=%d\n",
+                0, (int)GetSfType());
+        fclose(f);
+      }
+    }
+    return false;
+  }
+  return true;
 }
 
 uint32_t HwcLayer::GetPixOps() const {

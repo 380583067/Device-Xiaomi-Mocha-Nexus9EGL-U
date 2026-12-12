@@ -53,6 +53,16 @@ const HwcLayer* GetCursorLayer(const std::vector<const HwcLayer*>& layers) {
 
 }  // namespace
 
+/* [mocha 2026-12-12] Why everything goes to the GPU, to a file. SurfaceFlinger
+ * reports usesDeviceComposition=false for every frame, and this function has two
+ * early exits that flatten the whole scene - either one would explain it. */
+static void notePlan(const char *what, size_t layers) {
+  if (FILE *f = fopen("/data/misc/hwc_plan.txt", "ae")) {
+    fprintf(f, "plan: %s (layers=%zu)\n", what, layers);
+    fclose(f);
+  }
+}
+
 auto GenericCompositionPlanner::ValidateDisplay(
     const ICompositorDisplay* display) -> ValidationResult {
   /* Counted whole, from any exit, which is what the destructor buys. */
@@ -83,7 +93,9 @@ auto GenericCompositionPlanner::ValidateDisplay(
    * has no seat left here; every other reason to flatten stands
    * untouched. */
 
+
   if (display->CtmByGpu()) {
+    notePlan("flatten: CtmByGpu", layers.size());
     return {.composition = GetFlattenedComposition(layers, FlattenReason::
                                                                kCtmWithOffset),
             .short_circuited = false};
@@ -91,6 +103,7 @@ auto GenericCompositionPlanner::ValidateDisplay(
 
   if (CompositionPlanner::LayersUseDifferentColorspaces(layers) &&
       !display->UseColorPipeline()) {
+    notePlan("flatten: colorspaces", layers.size());
     return {.composition = GetFlattenedComposition(
                 layers, FlattenReason::kNoPerPlaneColorspaceSupport),
             .short_circuited = false};

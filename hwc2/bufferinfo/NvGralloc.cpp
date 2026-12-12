@@ -96,7 +96,15 @@ NvGralloc *NvGralloc::GetInstance() {
   void *library = dlopen("libnvgr.so", RTLD_NOW);
   if (library == nullptr) {
     ALOGE("libnvgr.so: %s", dlerror());
+    if (FILE *f = fopen("/data/misc/hwc_nvgr.txt", "ae")) {
+      fprintf(f, "dlopen failed: %s\n", dlerror());
+      fclose(f);
+    }
     return nullptr;
+  }
+  if (FILE *f = fopen("/data/misc/hwc_nvgr.txt", "ae")) {
+    fprintf(f, "dlopen ok\n");
+    fclose(f);
   }
 
   usable = instance.Resolve(library);

@@ -44,6 +44,16 @@
 #include "utils/log.h"
 #include "utils/properties.h"
 
+/* [mocha 2026-12-12] Which door SetLayerBuffer closes, to a file. Layers reach
+ * the planner with no buffer set, so the planner sends every one of them to the
+ * GPU; this says where the buffer was dropped before that. */
+static void noteSetBuf(const char *what) {
+    if (FILE *f = fopen("/data/misc/hwc_setbuf.txt", "ae")) {
+        fprintf(f, "%s\n", what);
+        fclose(f);
+    }
+}
+
 namespace android::drm_hwcomposer {
 
 static int32_t ConfigErrorToHWC2(HwcDisplay::ConfigError result) {
@@ -177,10 +187,12 @@ class Hwc2DeviceLayer : public FrontendLayerBase {
     auto *getter = BufferInfoGetter::GetInstance();
     if (getter == nullptr) {
       ALOGE("no buffer info getter; refusing every buffer");
+      noteSetBuf("HandleNextBuffer: getter is null");
       return std::nullopt;
     }
     auto bo_info = getter->GetBoInfo(buffer_handle);
     if (!bo_info) {
+      noteSetBuf("HandleNextBuffer: GetBoInfo returned empty");
       return std::nullopt;
     }
 
@@ -1549,6 +1561,7 @@ static int32_t SetLayerBuffer(hwc2_device_t *device, hwc2_display_t display,
    * first boot found it: one null, one dereference, and the composer and
    * SurfaceFlinger took each other down in a loop. */
   if (buffer == nullptr) {
+    noteSetBuf("SetLayerBuffer: null buffer");
     return 0;
   }
 
@@ -1586,6 +1599,7 @@ static int32_t SetLayerBuffer(hwc2_device_t *device, hwc2_display_t display,
    * consequences; refusing the buffer here keeps the composer alive so that
    * refusal can be read in the log instead of inferred from a fault address. */
   if (idisplay->IsInHeadlessMode()) {
+    noteSetBuf("SetLayerBuffer: headless");
     ALOGE("SetLayerBuffer on a headless display %" PRIu64
           "; the pipeline never initialised", display);
     return static_cast<int32_t>(HWC2::Error::BadDisplay);
@@ -1594,8 +1608,13 @@ static int32_t SetLayerBuffer(hwc2_device_t *device, hwc2_display_t display,
   auto lp = h2l->HandleNextBuffer(buffer, acquire_fence,
                                   *idisplay->GetPipe().importer);
   if (!lp) {
+    noteSetBuf("SetLayerBuffer: HandleNextBuffer refused");
     ALOGV("Failed to process layer buffer");
     return static_cast<int32_t>(HWC2::Error::BadLayer);
+  }
+  {
+    static int noted_ok = 0;
+    if (noted_ok < 4) { ++noted_ok; noteSetBuf("SetLayerBuffer: ok"); }
   }
 
   ilayer->SetLayerProperties(lp.value());
