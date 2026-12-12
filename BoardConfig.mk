@@ -29,6 +29,29 @@ LOCAL_PATH := device/xiaomi/mocha
 # HWC_TEGRA_NO_VIC makes the composer skip the plane merger and capture and
 # compose through window planes instead. The reference build does not need this
 # because its libnvddk_vic works; ours crashed 600+ times in one boot without it.
+#
+# [mocha 2026-12-12] This is also why the source composer cannot bring a display
+# up, and the end of a long chain:
+#
+#   TegraAtomicStateManager::Execute refuses a frame with merge layers when
+#   vic_ == nullptr || scratch_ == nullptr, with "a frame was planned for an
+#   engine this display has not got", returning -EINVAL. HwcDisplay::SetConfig
+#   turns that into kConfigFailed, HwcDisplay::Init returns false, SetPipeline
+#   falls back to headless - and every HWC2 entry point that calls GetPipe(),
+#   which is *pipeline_, then dereferences null: RequestHdcpNegotiation,
+#   SetLayerBuffer, SetClientTarget, one after another.
+#
+# So the crash chain is downstream of this switch, and removing the switch is
+# not the answer either: with VIC enabled libnvddk_vic SIGSEGVs in
+# NvDdkVicCreateSession, and the GPU path that would merge instead cannot start
+# because vkCreateInstance fails. Both of those are the same root - this kernel's
+# nvhost/nvmap does not match what the 2014 vendor libraries were built against
+# (NVHOST_IOCTL_CHANNEL_MAP_BUFFER and CTRL_GET_CHARACTERISTICS are absent here,
+# CHANNEL_GET_CLK_RATE has a different direction bit).
+#
+# Until that gap is closed the source composer has no composition engine to plan
+# to. The vendor composer blob does its own merging through the DC and is
+# unaffected, which is why lineageos-23-test ships it.
 TARGET_HWC_NO_VIC := true
 
 BOARD_VENDOR := Xiaomi
