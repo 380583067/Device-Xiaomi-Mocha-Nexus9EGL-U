@@ -134,8 +134,22 @@ const std::vector<uint32_t> &DcHead::windows() {
      * repeating the search every frame would not change it. */
     mWindowsDiscovered = true;
 
+    /* [mocha 2026-12-12] The composer ends up with no windows at all, which is
+     * what makes SetConfig answer kConfigFailed ("no windows to show anything
+     * with") and the display fall back to headless. Whether the controller
+     * refuses each claim, or the claims succeed and go missing, is the whole
+     * question; it goes to a file because a booting system flushes logcat far
+     * faster than this runs. */
     for (uint32_t index = 0; index < kWindowSearchLimit; ++index) {
-        if (tryClaimWindow(index))
+        errno = 0;
+        const bool claimed = tryClaimWindow(index);
+        const int claim_errno = errno;
+        if (FILE *f = fopen("/data/misc/hwc_windows.txt", "ae")) {
+            fprintf(f, "head %d win %u: %s errno=%d\n", mIndex, index,
+                    claimed ? "claimed" : "refused", claim_errno);
+            fclose(f);
+        }
+        if (claimed)
             mOwnedWindows.push_back(index);
     }
 

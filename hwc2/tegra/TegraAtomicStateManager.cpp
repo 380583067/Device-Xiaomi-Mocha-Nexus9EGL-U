@@ -665,6 +665,25 @@ std::unique_ptr<AtomicRequest> TegraAtomicStateManager::GetAtomicModeReqForArgs(
     if (!known) {
       ALOGE("asked for mode %s, which this panel does not run",
             args.display_mode->GetName().c_str());
+      /* [mocha 2026-12-12] Wanted and known, field by field. The windows are
+       * claimed (head 0 takes four), so this equality is the only other way
+       * GetAtomicModeReqForArgs refuses - and a mode that differs by one field
+       * reads exactly like a panel that cannot do it at all. */
+      if (FILE *f = fopen("/data/misc/hwc_modes.txt", "ae")) {
+        fprintf(f, "wanted: %s clock=%u h=%u/%u/%u/%u v=%u/%u/%u/%u type=%u\n",
+                args.display_mode->GetName().c_str(), wanted.clock,
+                wanted.hdisplay, wanted.hsync_start, wanted.hsync_end,
+                wanted.htotal, wanted.vdisplay, wanted.vsync_start,
+                wanted.vsync_end, wanted.vtotal, wanted.type);
+        for (const auto &m : modes_) {
+          const drmModeModeInfo &r = m.GetRawMode();
+          fprintf(f, "  known: %s clock=%u h=%u/%u/%u/%u v=%u/%u/%u/%u type=%u\n",
+                  m.GetName().c_str(), r.clock,
+                  r.hdisplay, r.hsync_start, r.hsync_end, r.htotal,
+                  r.vdisplay, r.vsync_start, r.vsync_end, r.vtotal, r.type);
+        }
+        fclose(f);
+      }
       return nullptr;
     }
 
