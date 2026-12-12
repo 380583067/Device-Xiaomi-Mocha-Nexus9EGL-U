@@ -123,6 +123,11 @@ PRODUCT_COPY_FILES += \
     frameworks/av/services/audiopolicy/enginedefault/config/example/phone/audio_policy_engine_product_strategies.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_engine_product_strategies.xml \
     frameworks/av/services/audiopolicy/enginedefault/config/example/phone/audio_policy_engine_stream_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_engine_stream_volumes.xml
 
+# [mocha 2026-12-12] The boot watchdog. See the script for why: an unattended
+# device whose composer leaves the panel dark is otherwise unreachable.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/initfiles/mocha_boot_watchdog.sh:system/bin/mocha_boot_watchdog.sh
+
 # Bluetooth
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/bluetooth/bt_vendor.conf:system/etc/bluetooth/bt_vendor.conf \

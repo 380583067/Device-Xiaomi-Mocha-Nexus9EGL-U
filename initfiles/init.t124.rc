@@ -182,6 +182,10 @@ on boot
     write /sys/kernel/tegra_cpu_emc/table_src 1
 
 on late-fs
+    # [mocha 2026-12-12] Armed here so the attempt counter in /data has somewhere
+    # to live; the fifteen-minute timer works from either point.
+    start mocha_boot_watchdog
+
     write /sys/block/mmcblk0/queue/iostats 0
     write /sys/block/mmcblk0/queue/nr_requests 256
     write /sys/block/mmcblk0/queue/read_ahead_kb 2048
@@ -195,6 +199,19 @@ on property:sys.boot_completed=1
     write /sys/block/mmcblk0/queue/read_ahead_kb 128
     write /sys/block/mmcblk1/queue/read_ahead_kb 128
     write /sys/block/mmcblk1/queue/rq_affinity 0
+
+# [mocha 2026-12-12] Boot watchdog, started as early as init runs.
+#
+# Polls sys.boot_completed and reboots into recovery if it is still unset after
+# fifteen minutes. The source HWC2 composer can hang the panel without the system
+# ever finishing its boot, and the device then drops off the USB bus entirely -
+# adb and fastboot both gone - so nothing outside the device can help it.
+service mocha_boot_watchdog /system/bin/sh /system/bin/mocha_boot_watchdog.sh
+    class core
+    user root
+    group root
+    oneshot
+    disabled
 
 on init
     # Mount a tmpfs into /mnt/tmp for hosting nvram, phs shared memory

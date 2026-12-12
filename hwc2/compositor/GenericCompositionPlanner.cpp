@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include <cutils/properties.h>
 #include "GenericCompositionPlanner.h"
 
 #include <algorithm>
@@ -387,8 +388,28 @@ bool GenericCompositionPlanner::IsClientLayer(const ICompositorDisplay* display,
    * stay refused here; kClient is a preference to be reconsidered, which is what
    * validation is for. */
   const auto sf_type = layer->GetSfType();
+  /* Behind a switch, default off.
+   *
+   * Promotion works - the planner proposes 2 device layers and 1 client, where
+   * before every frame went to the GPU - but a frame that reaches the kernel's
+   * flip path with real windows is refused there (SET_PROPOSED_BW_3, errno 22
+   * from tegra_dc_ext_pin_window's dma_buf_attach or map), and a build with this
+   * on hangs the tablet at the boot logo with nothing on the USB bus at all.
+   *
+   * An unattended device must not boot into that. So the known-good behaviour -
+   * device composition off, the plane path never asked for - is what a boot gets
+   * by default, and the experiment is asked for:
+   *
+   *   setprop persist.mocha.hwc.devicecomp 1
+   *
+   * Whoever turns it on should be within reach of the power button. */
+  static const bool allow_promotion = [] {
+    char value[PROPERTY_VALUE_MAX] = {};
+    property_get("persist.mocha.hwc.devicecomp", value, "0");
+    return value[0] == '1';
+  }();
   const bool type_ok = HardwareSupportsLayerType(sf_type) ||
-                       sf_type == CompositionType::kClient;
+                       (allow_promotion && sf_type == CompositionType::kClient);
   const bool usable = layer->IsLayerUsableAsDevice();
   const bool ctm_gpu = display->CtmByGpu();
   const bool scaling_gpu = layer->GetLayerData().pi.RequireScalingOrPhasing() &&
