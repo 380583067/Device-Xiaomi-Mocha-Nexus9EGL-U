@@ -523,10 +523,14 @@ int DcHead::flip(const std::vector<Window> &windows, UniqueFd *outPostFence) {
                     (unsigned)flip.nr_elements);
             for (size_t k = 0; k < shown.size(); ++k) {
                 const Window &w = shown[k];
-                fprintf(f, "   win=%d idx=%u fmt=0x%x src=%.0fx%.0f dst=%dx%d\n",
+                fprintf(f, "   win=%d idx=%u fmt=0x%x src=%.0fx%.0f+%.0f+%.0f "
+                           "dst=%dx%d+%d+%d off=%u stride=%u offU=%u strideUV=%u "
+                           "blend=0x%x flags=0x%x z=%u\n",
                         w.index, (unsigned)attrs[k].index,
                         w.pixelFormat, w.sourceWidth, w.sourceHeight,
-                        w.outWidth, w.outHeight);
+                        w.sourceX, w.sourceY, w.outWidth, w.outHeight,
+                        w.outX, w.outY, w.offset, w.stride, w.offsetU,
+                        w.strideUV, attrs[k].blend, attrs[k].flags, w.z);
             }
             fclose(f);
         }

@@ -41,6 +41,12 @@ attempts=$((attempts + 1))
 echo "$attempts" > "$COUNT_FILE" 2>/dev/null
 
 if [ "$attempts" -gt 3 ]; then
+    # Anything that was switched on for an experiment goes off before we try
+    # again. These are persist.* properties, so a boot that never completes
+    # leaves them set and the next boot repeats the same failure - the device
+    # would sit in a loop nobody is there to break. Cleared here, the fourth
+    # attempt is the known-good configuration.
+    setprop persist.mocha.hwc.devicecomp 0
     echo "boot watchdog: $attempts failed boots in a row, going to recovery" \
         > /dev/kmsg
     rm -f "$COUNT_FILE"
