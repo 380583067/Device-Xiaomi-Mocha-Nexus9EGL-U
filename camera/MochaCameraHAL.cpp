@@ -2805,6 +2805,26 @@ static int camera_device_process_capture_request(const camera3_device_t *device,
             }
             memcpy(dev->temp_rgba, dev->last_rgba, rgbaSize);
             captureRet = 0;
+        } else if (captureRet != 0 && dev->temp_rgba) {
+            /* [mocha 2026-12-13] Nothing to repeat yet - this is the head of the
+             * recording, before the pipeline has delivered anything. Handing back
+             * a request with no buffers is what stops the recording dead: the
+             * encoder is waiting for its first frame, decides it is not coming,
+             * and the muxer is torn down with no file written. A neutral grey
+             * frame keeps the stream alive until real ones arrive; the cost is a
+             * frame or two of grey at the very start, against no video at all.
+             *
+             * This is the case the previous frame cache cannot cover, and it is
+             * why the cache alone did not fix recording. */
+            static int greyLogged = 0;
+            if (greyLogged < 5) {
+                greyLogged++;
+                ALOGW("multi-stream: pipeline gave %d for frame %llu with nothing "
+                      "cached, sending a neutral frame",
+                      captureRet, (unsigned long long)frameNum);
+            }
+            memset(dev->temp_rgba, 0x80, rgbaSize);
+            captureRet = 0;
         }
         /* [2026-11-22 recording -38] A failed capture (including -EAGAIN) no longer
          * returns: the CamDevSession wrapper turns any non-BAD_VALUE error into a fatal
