@@ -97,14 +97,46 @@ ELPG 有 2760 次转换（poweron/off 频繁），但关闭 ELPG 后帧耗时**�
 `vkCreateInstance` 失败的那个根因。三者是同一个问题的三个表现。
 
 **下一步（优先级）**
-1. 查 `drivers/video/tegra/host/nvhost_intr.c` 的 syncpoint 中断注册
-   （`nvhost_intr_register_notifier` / `nvhost_syncpt_intr_enable`），
-   与 SmokeR24.1 同文件对比 —— fence 信号由这里产生
+1. **（已排除）** syncpoint 使能代码与参考一致
+2. 沿派发链排查：`syncpt_thresh_cascade_isr` → `syncpt_thresh_cascade_fn`
+   → `nvhost_syncpt_thresh_fn`，在这三处加计数确认哪一环断
 2. 若无解：考虑把 GPU 渲染改成"不等 fence"的路径（composer 侧已有
    `WaitLastFrame`，把它的 500ms 等待也跳过），至少让 UI 不被 fence 拖死
 3. 长期：nvhost ABI 移植（MAP_BUFFER / CTRL_GET_CHARACTERISTICS 缺失）
 
-## 下一轮调查方向（按优先级）
+## 2026-12-14 深夜 B 方案结果：syncpoint 使能代码与参考一致
+
+对比了 `drivers/video/tegra/host/host1x/host1x_intr.c`：
+
+**我们的：**
+```c
+static void t20_intr_enable_syncpt_intr(struct nvhost_intr *intr, u32 id)
+{
+	struct nvhost_master *dev = intr_to_dev(intr);
+	void __iomem *sync_regs = dev->sync_aperture;
+	writel(bit_mask(id), sync_regs +
+		host1x_sync_syncpt_thresh_int_enable_cpu0_r() +
+		bit_word(id) * REGISTER_STRIDE);
+}
+```
+
+**参考的：** 逻辑完全相同（只是用 host1x_sync_writel 辅助封装）
+
+→ **syncpoint 中断使能路径没有差异，不是这里的问题。**
+
+`nvhost_intr.c` 我们 523 行 / 参考 642 行，差异主要在新增功能，
+核心 syncpoint 动作管理逻辑未比对完（下一轮继续）。
+
+**当前唯一未验证的关键点：syncpoint 阈值中断的派发链**
+```
+syncpt_thresh_cascade_isr()          ← 读 thresh_cpu0_int_status
+  → syncpt_thresh_cascade_fn()       ← 工作队列
+    → nvhost_syncpt_thresh_fn()      ← 唤醒 waiter / 完成 action
+```
+这条链上任何一环不工作，fence 就永远不信号。
+下一轮直接在这三处加计数器（或看 dmesg 有无相关告警）。
+
+## 下一轮调查方向（按优先级）## 下一轮调查方向（按优先级）
 1. **确认 gk20a_pm_finalize_poweron 是否执行**（见上节，这是唯一待验证点）
    - 看 `drivers/gpu/nvgpu/gk20a/` 的 MC 中断使能（mc_intr_en_1 位 for nonstall）
    - 参考 SmokeR24.1 的同文件对比
