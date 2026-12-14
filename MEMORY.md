@@ -136,7 +136,34 @@ syncpt_thresh_cascade_isr()          ← 读 thresh_cpu0_int_status
 这条链上任何一环不工作，fence 就永远不信号。
 下一轮直接在这三处加计数器（或看 dmesg 有无相关告警）。
 
-## 下一轮调查方向（按优先级）## 下一轮调查方向（按优先级）
+## 2026-12-14 深夜 派发链计数结果（关键）
+
+加计数器刷入实测：
+
+```
+[   59.795] mocha waitlist: id=11 thresh=43  waiters=1
+[   67.175] mocha syncpt:   isr=512 work=511 id=14     ← 67 秒内 512 次
+[  158.924] mocha waitlist: id=1  thresh=135 waiters=1 ← 又 91 秒才下一次
+```
+
+**派发链是通的**：isr=512 / work=511 → ISR 触发后工作队列几乎 100% 执行。
+三环（isr → work → process_wait_list）全部工作。
+
+**但** ISR 速率只有 5.6-7.6 Hz，且应用卡在 **syncpoint 1 threshold 135** ——
+说明 syncpoint 1 的值推进不到 135，GPU 通道的作业没有完成到那个点。
+
+问题不在中断派发，而在**更上游：GPU 通道作业的实际完成**。
+
+**下一轮（新方向）**
+1. 在 `gk20a_channel_submit` / `fifo_gk20a` 提交路径加计数，
+   确认应用每帧的 job 是否真的进了 channel
+2. 查 pbdma 状态（debugfs `status` 里有 `pbdma 0: ... status: valid`）
+3. 对比 SmokeR24.1 的 `fifo_gk20a.c` 的 pbdma/fifo 初始化
+
+这里离 NvRm 代际问题核心已很近 —— GPU 命令流（pbdma）是 2014 年硬件
+与 A16 框架之间最容易断裂的地方。
+
+## 下一轮调查方向（按优先级）
 1. **确认 gk20a_pm_finalize_poweron 是否执行**（见上节，这是唯一待验证点）
    - 看 `drivers/gpu/nvgpu/gk20a/` 的 MC 中断使能（mc_intr_en_1 位 for nonstall）
    - 参考 SmokeR24.1 的同文件对比
