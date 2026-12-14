@@ -163,7 +163,54 @@ syncpt_thresh_cascade_isr()          ← 读 thresh_cpu0_int_status
 这里离 NvRm 代际问题核心已很近 —— GPU 命令流（pbdma）是 2014 年硬件
 与 A16 框架之间最容易断裂的地方。
 
-## 下一轮调查方向（按优先级）
+## 2026-12-15 凌晨 🔑 HWC2 掉帧根因已修复（内核 fence off-by-one）
+
+**根因：DC flip 的 present fence 建在 `post_sync_val + 1` 上，比本帧实际推进的
+syncpoint 多 1。**
+
+```
+tegra_dc_incr_syncpt_max() 把 syncpoint 提到 post_sync_val
+flip worker 在 flip 落地后把 min 推到正好 post_sync_val
+fence 建在 post_sync_val+1 → 只有"下一帧"被编程时才触发
+→ 每个 present fence 都比自己的帧晚整整一个刷新
+→ 下一帧又要等这个 fence 才释放才能提交
+→ 互相等待，每帧吃满两个 500ms 超时
+```
+
+**实测证据（atrace + ftrace）：**
+```
+HwcPresentDisplay   1006-1028 ms/帧
+composite           1017-1028 ms
+present             1010-1013 ms
+= composer WaitLastFrame() 的 500ms + flip worker pre-fence 的 500ms
+= 每帧 2 次超时 → ~1 FPS
+```
+
+**修复：`post_sync_val + 1` → `post_sync_val`**（与 SmokeR24.1 参考内核一致）
+内核提交 `19108ea8`，已推送。
+
+**修复后实测：**
+```
+50th GPU 耗时   4950 ms → 10 ms
+90th GPU 耗时   4950 ms → 12 ms
+50th 帧耗时      93 ms → 18-44 ms
+Janky 帧         52 % → 11-22 %
+Missed Vsync      44  → 0
+开机动画         永不结束 → uptime 57s 结束
+```
+
+**为什么之前没发现**：HWC1 时代 fence 拿回来就丢了，没人等它。HWC2 会等。
+
+## 仍存在的独立问题（GPU 侧，非 HWC2）
+
+`gk20a_nonstall` 中断仍然 0 次触发 → 应用自己的 GPU completion fence 仍会在
+5 秒超时（gfxinfo 里 `gpu percentile = 4950ms` 就是这个）。
+这与 VIC 崩溃、Vulkan 失败同源（NvRm 代际不匹配）。
+
+**注意**：这一项不影响 DC 的 present fence（已修好），只影响 app 端 GPU 渲染
+完成通知，是下一层可选的优化。
+
+## 下一轮调查方向（按优先级）## 下一轮调查方向（按优先级）
 1. **确认 gk20a_pm_finalize_poweron 是否执行**（见上节，这是唯一待验证点）
    - 看 `drivers/gpu/nvgpu/gk20a/` 的 MC 中断使能（mc_intr_en_1 位 for nonstall）
    - 参考 SmokeR24.1 的同文件对比
