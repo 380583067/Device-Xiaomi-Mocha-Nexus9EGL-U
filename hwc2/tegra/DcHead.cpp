@@ -284,15 +284,7 @@ static std::vector<struct tegra_dc_ext_flip_windowattr> describe(
         dst.index = src.index;
         dst.buff_id = static_cast<__u32>(src.bufferFd);
         dst.offset = src.offset;
-        /* [mocha 2026-12-14] The register takes the stride in 16-byte units
-         * (DC_WIN_LINE_STRIDE is written straight through - LINE_STRIDE(x) is
-         * (x)), and src.stride is the gralloc's stride in PIXELS. 1536 sent
-         * reads as 1536 x 16 = 24576 bytes per line against a real 6144: every
-         * line lands four rows further into the surface - the horizontal
-         * stripes, and the same fault the Android 14 attempt reported. The
-         * four here is the four bytes of the RGBA8888 this path carries; the
-         * chroma fields below stay zero for it. */
-        dst.stride = src.stride * 4 / 16;
+        dst.stride = src.stride;
         /* Chroma from the same descriptor: the two descriptor fields for
          * it stay zero, which the driver reads as "take it from buff_id",
          * and the offset is added to that base. The second chroma plane's
