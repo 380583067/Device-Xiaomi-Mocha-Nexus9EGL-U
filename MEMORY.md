@@ -234,3 +234,50 @@ grep -E "gk20a" /proc/interrupts    # nonstall 应随时间增长
 - system.img 是 sparse，必须 simg2img 转 raw
 - **流式刷入更快**：`cat raw.img | adb shell 'dd of=.../APP bs=4M'`
 - 代理：Clash Verge 127.0.0.1:7897（git 已配）
+
+## 2026-12-15 早 流畅度专项（ZRAM 排查 + 三项默认值）
+
+**ZRAM 不是卡顿原因（已排除）：**
+```
+pswpin 0/s  pswpout 0/s  kswapd 0  direct reclaim 0   (20秒采样)
+压缩: 104MB 原始 -> 34MB 压缩 (3.06x), 池占 67MB
+```
+当时 MemAvailable 600-713MB，健康。**没有交换抖动。**
+
+**真实卡顿来源是三个配置：**
+
+1. `swappiness=100` → 改 **60**（zram 在 A15 上解压贵）
+```
+100: 111 帧, 42 抖动 (37.8%)
+ 60: 132 帧, 33 抖动 (25.0%)
+```
+
+2. `simple_ondemand` 让 GPU 停在 180MHz，且 **min_freq 对它无效**
+   （实测 min_freq=600000000 时 cur_freq 仍 180000000，与 podgov 同病）
+```
+simple_ondemand:  50th 57ms, 90th 81ms, 抖动 35.3%
+performance:      50th 38ms, 90th 53ms, 抖动 21.8%   (804MHz)
+```
+
+3. `persist.mocha.hwc.devicecomp` 之前是可选开关（代码默认 0）
+   → 改为**代码默认 1** + init.rc 开机设置
+   （它当初默认关的原因是内核 ioctl 编号/fence 问题，现已全部修好）
+
+**三项叠加后实测：**
+```
+50th 帧耗时   53ms -> 14ms   (60Hz = 16.7ms，即满 60fps)
+Janky 帧      35%  -> 6.4%
+GPU 耗时      16ms -> 7ms
+Missed Vsync   4   -> 0
+合成效率      99.3% -> 99.8%
+```
+
+**提交**：设备树 `cadad4b`（已推送）
+
+**注意**：performance 固定 804MHz，代价是耗电。
+`persist.mocha.gpu.governor=simple_ondemand` 可切回省电模式。
+
+## 仍存在（GPU 侧独立问题，非 HWC2）
+
+`gk20a_nonstall` 中断仍 0 次 → 少量帧（约 5%）应用 GPU fence 会 5 秒超时，
+表现为偶发卡顿。与 VIC 崩溃/Vulkan 失败同源（NvRm 代际）。
