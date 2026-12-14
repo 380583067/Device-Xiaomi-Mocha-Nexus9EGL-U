@@ -73,6 +73,37 @@ gk20a_writel(g, mc_intr_en_1_r(), inta_hardware);
 验证方法：`/sys/kernel/debug/gk20a.0/elpg_transitions` 是否增长、
 或临时在 finalize_poweron 里加 printk。
 
+## 2026-12-14 深夜追加：ELPG 已排除，fence 超时确认
+
+**实测（ELPG 关闭后，`elpg_enable` 1→0，重置统计后重测）：**
+```
+Total frames: 13 (18秒) = 0.7 FPS
+Janky: 84.6%
+gpu percentile 50th/90th/99th 全部 = 4950ms   ← 恒定值 = 超时，不是测量
+```
+
+**4950ms 恒定值说明 GPU fence 从不信号，每帧等到超时。**
+
+ELPG 有 2760 次转换（poweron/off 频繁），但关闭 ELPG 后帧耗时**没有变化**
+→ ELPG 不是原因，但确认了 `gk20a_pm_finalize_poweron` 确实在反复执行
+（nonstall 的 `enable_irq` 就在那里，所以中断被使能过，却依然 0 次触发）
+
+**综合结论：GPU 完成通知链路损坏**
+- `gk20a_nonstall` 中断：注册正确、使能路径执行过，但硬件从不触发 → 0
+- `host_syncpt` 中断：负载下仅 3.8Hz（应 ≥60Hz）
+- GPU 硬件状态 `idle not busy` → 作业确实完成了，只是**完成信号到不了 fence**
+
+这与已知的 **NvRm/nvhost 代际不匹配** 同源 —— 就是让 VIC 崩溃、Vulkan
+`vkCreateInstance` 失败的那个根因。三者是同一个问题的三个表现。
+
+**下一步（优先级）**
+1. 查 `drivers/video/tegra/host/nvhost_intr.c` 的 syncpoint 中断注册
+   （`nvhost_intr_register_notifier` / `nvhost_syncpt_intr_enable`），
+   与 SmokeR24.1 同文件对比 —— fence 信号由这里产生
+2. 若无解：考虑把 GPU 渲染改成"不等 fence"的路径（composer 侧已有
+   `WaitLastFrame`，把它的 500ms 等待也跳过），至少让 UI 不被 fence 拖死
+3. 长期：nvhost ABI 移植（MAP_BUFFER / CTRL_GET_CHARACTERISTICS 缺失）
+
 ## 下一轮调查方向（按优先级）
 1. **确认 gk20a_pm_finalize_poweron 是否执行**（见上节，这是唯一待验证点）
    - 看 `drivers/gpu/nvgpu/gk20a/` 的 MC 中断使能（mc_intr_en_1 位 for nonstall）
