@@ -36,8 +36,45 @@ dumpsys gfxinfo:
 设备树两个中断都声明了（<0 157 0x04>, <0 158 0x04>），IRQ 也注册成功
 （/proc/interrupts 里有 189/190），但 158 从未被硬件触发。
 
+## 2026-12-14 深夜：nonstall 中断调查结果
+
+**已确认的事实（全部来自 /proc/interrupts 与 debugfs）：**
+
+```
+                     空闲      滑动负载(5s)
+host_syncpt (97)     1.75 Hz   3.8 Hz      ← 应 ≥60Hz
+gk20a_stall (189)    2 Hz      2.4 Hz
+gk20a_nonstall(190)  0         0           ← 从未触发
+```
+
+gk20a debugfs `status` 显示所有通道 **"in use idle not busy"** —— GPU 硬件空闲，
+不是卡在渲染里。所以 5 秒是**等待 fence 信号**，不是等待 GPU 计算。
+
+**中断注册代码本身是正确的**（gk20a.c:1363-1377）：
+```c
+devm_request_threaded_irq(..., irq_nonstall,
+    gk20a_intr_isr_nonstall, gk20a_intr_thread_nonstall,
+    0, "gk20a_nonstall", gk20a);
+disable_irq(gk20a->irq_nonstall);        // 注册后先禁用
+```
+使能点在 `gk20a_pm_finalize_poweron()`（gk20a.c:817）：
+```c
+enable_irq(g->irq_nonstall);
+gk20a_writel(g, mc_intr_mask_1_r(), pfifo | pgraph);
+gk20a_writel(g, mc_intr_en_1_r(), inta_hardware);
+```
+
+**所以下一轮只需验证一件事**：`gk20a_pm_finalize_poweron()` 是否被执行。
+- 若未执行 → GPU 用的是遗留 poweron 路径，nonstall 使能被跳过
+  → 在遗留路径补上同样的三行
+- 若已执行 → MC 层的 nonstall 线没接（NvRm/硬件代际问题）
+  → 转"轮询降级"方案
+
+验证方法：`/sys/kernel/debug/gk20a.0/elpg_transitions` 是否增长、
+或临时在 finalize_poweron 里加 printk。
+
 ## 下一轮调查方向（按优先级）
-1. **gk20a nonstall 中断为何不触发**
+1. **确认 gk20a_pm_finalize_poweron 是否执行**（见上节，这是唯一待验证点）
    - 看 `drivers/gpu/nvgpu/gk20a/` 的 MC 中断使能（mc_intr_en_1 位 for nonstall）
    - 参考 SmokeR24.1 的同文件对比
    - 可能是 NvRm 代际不匹配的一部分（与 VIC/Vulkan 失败同源）
