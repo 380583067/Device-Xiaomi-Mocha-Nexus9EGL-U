@@ -8,6 +8,8 @@
 # ones already applied, so dependent patches are validated in install order.
 # Cost is proportional to the patch set instead of the size of the tree: the
 # whole series checks in a couple of seconds.
+# On LineageOS 23.2, --category display limits the check to platform display
+# patches. HWC2 code under device/xiaomi/mocha is maintained as local commits.
 #
 # Status per patch:
 #   APPLIED   the change is already in the worktree
@@ -61,10 +63,12 @@ for patch in "${PL_PATCHES[@]}"; do
         SCRATCH[$repo_relative]="$scratch"
         while IFS= read -r file; do
             [[ -n "$file" ]] || continue
-            [[ -e "$scratch/$file" ]] && continue
-            [[ -f "$repo_path/$file" ]] || continue
+            [[ -e "$scratch/$file" || -L "$scratch/$file" ]] && continue
+            [[ -f "$repo_path/$file" || -L "$repo_path/$file" ]] || continue
             mkdir -p -- "$scratch/$(dirname -- "$file")"
-            cp -p -- "$repo_path/$file" "$scratch/$file"
+            # Preserve symlinks, including dangling Android absolute links;
+            # dereferencing them would inspect host files instead of the tree.
+            cp -Pp -- "$repo_path/$file" "$scratch/$file"
         done < <(
             for sibling in "${PL_PATCHES[@]}"; do
                 [[ "$(pl_display "$sibling")" == "$repo_relative"/* ]] || continue

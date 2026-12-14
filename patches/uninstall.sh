@@ -4,6 +4,8 @@
 # Descending path order removes later patches first, so a patch that depends on
 # an earlier one is undone before its base. It never runs git checkout or git
 # clean, so local work outside the series is preserved.
+# --category display --dry-run previews the A16 platform display selection.
+# Device/kernel/vendor commits are outside this removable patch series.
 
 set -u
 
@@ -41,8 +43,13 @@ for ((i=${#PL_PATCHES[@]} - 1; i >= 0; i--)); do
             dry_count=$((dry_count + 1))
         elif pl_is_applied "$patch"; then
             printf 'WOULD SKIP    %s (committed in project history)\n' "$relative_patch"
-        else
+        elif pl_applies "$patch"; then
             printf 'WOULD SKIP    %s (not applied)\n' "$relative_patch"
+        else
+            # A conflict is not evidence that a patch is absent. Report the
+            # same failure the real run would report, without editing files.
+            printf 'CONFLICT      %s (cannot determine patch state)\n' "$relative_patch" >&2
+            uninstall_failed=1
         fi
         continue
     fi
@@ -70,7 +77,7 @@ done
 
 if (( PL_DRY_RUN )); then
     printf '\nDry run: %d patch(es) would be reversed. Nothing was changed.\n' "$dry_count"
-    exit 0
+    exit "$uninstall_failed"
 fi
 
 if (( uninstall_failed != 0 )); then

@@ -51,11 +51,11 @@ class TegraFbImporter : public FbImporter {
      * every describe -- a new key each frame, a cache that never hit, a copy
      * of the descriptor for every layer of every frame.
      *
-     * Recognised by the buffer's own identity instead: the inode of its
-     * memory, which the kernel hands out from a counter and never reissues,
-     * so the same number twice is the same buffer. A buffer whose identity
-     * the platform could not name stays out of the cache and pays the copy,
-     * rather than joining every other unknown under nought.
+     * Recognised by an identity validated by the buffer-info getter. Linux
+     * 3.10 gives every dma-buf the SAME anon_inode inode, so the NVIDIA getter
+     * deliberately supplies zero on that kernel. Such buffers stay out of
+     * this cache and receive their own duplicated fd on every import. Using
+     * the shared inode would make every plane show the first cached buffer.
      */
     const uint64_t key = bo->unique_id;
     if (key != 0) {

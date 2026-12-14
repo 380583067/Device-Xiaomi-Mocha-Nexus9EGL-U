@@ -433,22 +433,13 @@ bool DescribeWindow(const LayerData &layer, uint32_t plane_id, uint32_t depth,
     return false;
   }
 
-  /* [mocha 2026-12-14] A block-linear buffer cannot be scanned by a window on
-   * this path: the controller walks the surface in row order and the GOB-tiled
-   * bytes come out as diagonal stripes - every app-rendered layer striped while
-   * the screenshot of the same buffer was perfect. Refusing it here sends the
-   * layer to the client range, where the GPU composites it into the linear
-   * client target that the window then scans correctly. The controller loses
-   * the layer's plane; the picture gains being a picture. */
-  if (block_height_log2 != 0) {
-    static int refused_logged = 0;
-    if (refused_logged < 5) {
-      ++refused_logged;
-      ALOGI("layer for plane %u is block-linear (log2=%u); client composites it",
-            plane_id, (unsigned)block_height_log2);
-    }
-    return false;
-  }
+  // Tegra K1 windows A/B/C support block-linear surfaces. The plane validator
+  // checks that capability, and TegraLayoutFromModifier supplies BOTH the flip
+  // flag and block height below. Refusing all block-linear buffers here is too
+  // late to select client composition and also rejects the GPU's client target,
+  // so neither device nor client frames could be presented. The stripe defect
+  // was compounded by the shared-inode caches in BufferInfoNvidia, which could
+  // substitute another buffer's fd and layout before this point.
 
   *out = hwc::DcHead::Window{};
 

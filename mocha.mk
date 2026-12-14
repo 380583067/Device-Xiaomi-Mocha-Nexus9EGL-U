@@ -128,6 +128,10 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/initfiles/mocha_boot_watchdog.sh:system/bin/mocha_boot_watchdog.sh
 
+# [mocha 2026-12-14] GPU frequency governor setup; see the script for why.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/initfiles/mocha_gpu_setup.sh:system/bin/mocha_gpu_setup.sh
+
 # Bluetooth
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/bluetooth/bt_vendor.conf:system/etc/bluetooth/bt_vendor.conf \

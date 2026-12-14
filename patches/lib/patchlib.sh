@@ -195,6 +195,12 @@ pl_is_applied() {
     if git -C "$repo" apply --reverse --check "$patch" >/dev/null 2>&1; then
         return 0
     fi
+    # Current file contents take precedence over historical patch-id matches.
+    # A patch reversed by uninstall.sh may still exist as a commit in HEAD;
+    # treating that history as installed would make install.sh skip it forever.
+    if git -C "$repo" apply --check "$patch" >/dev/null 2>&1; then
+        return 1
+    fi
     # Same check with zero context: a later patch in the same series may have
     # rewritten the lines around the change without touching the change itself.
     if git -C "$repo" apply --reverse --check -C0 "$patch" >/dev/null 2>&1; then

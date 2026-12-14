@@ -1,0 +1,10 @@
+// Build explicitly with `m mocha_nvgr_probe`. This tool is not installed in
+// the ROM: it inspects allocations without submitting any display flips.
+cc_binary {
+    name: "mocha_nvgr_probe",
+    vendor: true,
+    compile_multilib: "32",
+    srcs: ["nvgrprobe.cpp"],
+    shared_libs: ["libhardware", "libdl"],
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+}

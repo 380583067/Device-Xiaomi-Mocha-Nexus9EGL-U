@@ -193,6 +193,9 @@ on late-fs
     write /sys/block/mmcblk1/queue/scheduler deadline
 
 on property:sys.boot_completed=1
+    # [mocha 2026-12-14] The GPU's governor is only settable once the devfreq
+    # device exists, which is after the GPU driver probes - well after init.
+    exec - root root -- /system/bin/sh /system/bin/mocha_gpu_setup.sh
     write /sys/block/mmcblk0/queue/iostats 1
     write /sys/block/mmcblk0/queue/nr_requests 128
     write /sys/block/mmcblk0/queue/rq_affinity 0

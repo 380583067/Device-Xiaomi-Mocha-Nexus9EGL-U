@@ -316,43 +316,15 @@ static int tegra_alloc(alloc_device_t *dev, int w, int h, int format, int usage,
         allocFormat = HAL_PIXEL_FORMAT_YV12;
     }
 
-    /* [mocha 2026-12-14] Buffers the display controller scans out must be
-     * pitch-linear.
-     *
-     * The GPU renders SurfaceFlinger's client target into whatever layout the
-     * allocator picks, and for a buffer whose usage names the GPU
-     * (HW_RENDER / HW_TEXTURE) that is the block-linear GOB layout. The
-     * display controller scans it as pitch - its window descriptor carries no
-     * layout flag this path sets - so it walks the tile bytes in row order and
-     * the panel shows the launcher as diagonal stripes while the screenshot of
-     * the same buffer is perfect.
-     *
-     * Clearing the GPU hints for the allocator's decision gives a linear
-     * buffer. The GPU renders into linear memory without complaint - it is the
-     * allocator's layout decision that changes, not the buffer's reachability
-     * - and the controller reads what was drawn. */
-    if (usage & (GRALLOC_USAGE_HW_FB | GRALLOC_USAGE_HW_COMPOSER)) {
-        usage &= ~(GRALLOC_USAGE_HW_RENDER | GRALLOC_USAGE_HW_TEXTURE);
-    }
-
-    /* [mocha 2026-12-14] The display controller walks frame memory in line
-     * order; a block-linear surface arrives as diagonal stripes. The client
-     * target is handed here by SurfaceFlinger with the composer's consumer
-     * bits, and the vendor allocator tiles a buffer unless the request says
-     * otherwise - so strip the GPU-layout hints off every request that names
-     * the compositor as its consumer. Linear memory renders fine; the stripes
-     * do not survive it. */
-    if (usage & GRALLOC_USAGE_HW_COMPOSER) {
-        int linear_usage =
-            (usage & ~(GRALLOC_USAGE_HW_RENDER | GRALLOC_USAGE_HW_TEXTURE)) |
-            GRALLOC_USAGE_SW_WRITE_RARELY;
-        int lresult = gVendorAlloc(dev, w, h, allocFormat, linear_usage,
-                                   handle, stride);
-        if (lresult == 0)
-            return 0;
-        /* The linear request was refused; fall through to the caller's own
-         * path rather than inventing an error. */
-    }
+    /* Preserve the GPU producer's usage requirements. Tegra K1 display
+     * windows support block-linear buffers when the composer supplies the
+     * matching flip flag and block height. Removing HW_RENDER/HW_TEXTURE or
+     * adding software usage here neither proves a linear allocation nor fixes
+     * the HWC's shared-inode buffer cache. HWC reads each buffer's actual
+     * vendor descriptor; allocation must retain the caller's usage contract.
+     * Keeping one allocation path also preserves stride bookkeeping and the
+     * format-retry logic below, which the old early-return workaround skipped.
+     */
 
     int result = gVendorAlloc(dev, w, h, allocFormat, usage, handle, stride);
 

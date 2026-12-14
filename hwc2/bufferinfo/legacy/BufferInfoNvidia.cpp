@@ -119,11 +119,13 @@ auto BufferInfoNvidia::GetBoInfo(buffer_handle_t handle)
    * buffer is settled at allocation and cannot change while it exists, so a
    * buffer already seen is answered from memory of it -- borrowings aside,
    * which are taken fresh every time. */
-  BufferUniqueId unique_id = 0;
-  struct stat sb = {};
-  if (fstat(fd, &sb) == 0) {
-    unique_id = static_cast<BufferUniqueId>(sb.st_ino);
-  }
+  // Use the same identity rules as GetUniqueId(). On the 3.10 kernel every
+  // dma-buf is backed by the shared anon_inode inode (3672 on the affected
+  // boot). Caching that inode aliases BOTH the surface description here and
+  // the fd duplicated by TegraFbImporter: all planes then scan the first
+  // buffer, with its pitch/layout applied to unrelated images. Zero is the
+  // existing "identity unavailable" value; both caches safely bypass it.
+  const BufferUniqueId unique_id = GetUniqueId(handle).value_or(0);
 
   BufferInfo bi{};
 
@@ -294,9 +296,13 @@ auto BufferInfoNvidia::GetUniqueId(buffer_handle_t handle)
     return {};
 
   struct stat sb = {};
-  if (fstat(fd, &sb) != 0)
+  if (fstat(fd, &sb) != 0 || sb.st_size == 0)
     return {};
 
+  // Linux 3.10 dma_buf_export() uses anon_inode_getfile(), which shares one
+  // inode between all buffers and reports size zero. Do not substitute an fd
+  // number or handle pointer: both are reused after a buffer is released.
+  // Kernels with individual dma-buf inodes and a real size can use the cache.
   return static_cast<BufferUniqueId>(sb.st_ino);
 }
 
