@@ -69,6 +69,15 @@
 
 namespace android::drm_hwcomposer {
 
+/* [mocha 2026-12-14] Words of the allocator's surface descriptor that carry
+ * what the composer needs to know about a buffer. The twenty-word layout is
+ * documented in hwc2/docs/nvrm-format-table.txt: width, height, format,
+ * colourspace, layout, pitch, memory handle, offset, ... */
+constexpr size_t kSurfaceWordLayout = 4;
+constexpr size_t kSurfaceWordPitch = 5;
+constexpr size_t kSurfaceWordMemoryHandle = 6;
+
+
 LEGACY_BUFFER_INFO_GETTER(BufferInfoNvidia);
 
 namespace {
@@ -287,23 +296,35 @@ auto BufferInfoNvidia::GetUniqueId(buffer_handle_t handle)
   if (gralloc == nullptr || !gralloc->IsValid(handle))
     return {};
 
-  /* Asked of the allocator rather than read off the handle. The descriptor
-   * it hands back is the memory the pixels live in, and two handles naming
-   * the same memory are the same buffer -- which is what the caller is
-   * asking. Borrowed, so nothing is closed here. */
-  const int fd = gralloc->GetMemFd(handle);
-  if (fd < 0)
+  /* [mocha 2026-12-14] The identity is the surface descriptor's memory
+   * handle, not the dma-buf's inode.
+   *
+   * Linux 3.10 exports every dma-buf through one shared anon_inode, so
+   * fstat() answers the same inode for all of them and size zero for each -
+   * measured, four different buffers all ino=3672. Keyed on that, the shape
+   * cache aliased every surface onto the first, and once the alias was
+   * worked around by bypassing the cache entirely the per-frame cost of
+   * re-describing and re-importing every layer dropped the panel to about
+   * one frame a second (HWC2's own timing: 1008 ms per frame).
+   *
+   * The descriptor the allocator hands back carries the buffer's memory
+   * handle in word 6 - the nvmap id, unique for the life of the allocation
+   * and not the address of anything - and that is exactly the identity the
+   * caches were built for. Word 4 alongside it says how the memory is
+   * arranged, which is how this file already learns pitch and block height.
+   * Borrowed descriptor: nothing is closed or freed here. */
+  const void *raw = nullptr;
+  size_t count = 0;
+  if (!gralloc->GetRawSurfaces(handle, &raw, &count) || raw == nullptr ||
+      count == 0)
     return {};
 
-  struct stat sb = {};
-  if (fstat(fd, &sb) != 0 || sb.st_size == 0)
+  const auto *words = static_cast<const uint32_t *>(raw);
+  const uint32_t memory_handle = words[kSurfaceWordMemoryHandle];
+  if (memory_handle == 0)
     return {};
 
-  // Linux 3.10 dma_buf_export() uses anon_inode_getfile(), which shares one
-  // inode between all buffers and reports size zero. Do not substitute an fd
-  // number or handle pointer: both are reused after a buffer is released.
-  // Kernels with individual dma-buf inodes and a real size can use the cache.
-  return static_cast<BufferUniqueId>(sb.st_ino);
+  return static_cast<BufferUniqueId>(memory_handle);
 }
 
 std::string BufferInfoNvidia::DumpState() {
