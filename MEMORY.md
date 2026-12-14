@@ -1,50 +1,62 @@
-# HWC2 修复战役 — 交接记忆 (2026-12-14)
+# HWC2 / 显示性能 — 交接记忆 (2026-12-14 晚)
 
-## 当前状态: ✅ 硬件合成达成
-- 面板显示桌面, Composition efficiency = 1
-- composer@2.4-service (源码 HWC2) 稳定运行, 0 崩溃
-- 内核 #164, lineageos-23-hwc2 分支
+## 当前状态
+- 显示正常（无条纹），硬件合成 efficiency=1，composer 0 崩溃
+- **帧率仍约 1 FPS** — 已定位根因（见下）
+- 分支：lineageos-23-hwc2（设备树 d333988 / 内核 6614f4b2）
 
-## 关键提交
-- fa22fd84  tegra-smmu: AUXDATA 设备 dma_mask 修复 (黑屏根因)
-- 9d6f6a35  probe 时序分析
-- 48eced8d  面板被 DC 驱动的验证
-- 3ba856f   stride 单位修正 (字节, 非 16字节单位)
-- bb5628a   SetLayerBuffer nullptr 守卫
-- 63fab59   会话收尾
+## 本轮已修复（全部推送）
+1. **GPU 卡 72MHz** → 内核编译进 performance/userspace/simple_ondemand
+   - nvhost_podgov 从 actmon 取负载，本板 actmon 不动 → 永久最低档
+   - 实测 performance → 804MHz（11 倍）
+   - **注意：simple_ondemand 与 min_freq 都不生效，需 `governor=performance` 才稳**
+2. **vsync 完全缺失** → 移植参考内核完整 vblank 链路（5 文件）
+   - header act_vfp / events queue_vblank / control process_vblank
+   - dev.c SET_VBLANK ioctl / dc.c IRQ 双路径投递
+   - 实测：DC 中断 63.5Hz，SF 上次 vsync 从 909ms → 38ms
+3. **缓冲身份** → 改用表面描述符 word[6]（nvmap memory handle）
+   - 3.10 所有 dma-buf 共用 inode(3672)，缓存全串号
+   - 修复后 describe cost 仅 115us
 
-## 关键技术事实 (勿再踩坑)
-1. **tegradc.0 无 dma_mask** → IOMMU 不映射 → 黑屏
-   - AUXDATA 创建的 platform device 默认无 mask
-   - 修复: notifier 里 `dev->dma_mask = &dev->coherent_dma_mask`
-2. **DC_WIN_LINE_STRIDE 单位 = 字节** (非 16字节)
-   - 1536 宽 RGBA8888 → stride = 6144 直接发
-3. **块线性缓冲不能直接给 DC 窗口** → 斜条纹
-   - 修复: gralloc shim 强制线性 (HW_COMPOSER usage)
-4. **VSyncWorker 需 SET_VBLANK ioctl** → 内核未实现, 会 ENOTTY
-   - composer 已用 TARGET_HWC_NO_VIC 绕开
-5. **SElinux permissive 模式下运行** (init.tegra.rc)
+## 🔴 1 FPS 的根因（本轮定位）
+```
+dumpsys gfxinfo:
+  CPU 帧耗时: 5ms (正常)
+  GPU 帧耗时: 4950ms  ← 5 秒超时！
+  GPU HISTOGRAM: 全零
 
-## 分支状态
-- lineageos-23-hwc2: 源码 HWC2 (composer@2.4-service) ✓ 完整
-- lineageos-23-test: vendor blob composer (稳定交付版)
-- 内核 #164 = lineageos-23-hwc2 构建
+/proc/interrupts:
+  gk20a_stall    2436 → 2444  (2/s, 低)
+  gk20a_nonstall    0 → 0     ← 从未触发！
+```
 
-## 下一轮目标
-1. 验证长期稳定性 (待机/视频/多任务)
-2. 性能调优 (DC 窗口并发, SF 层数限制)
-3. 录像路径 (灰帧兜底已就位, 需验证)
-4. 可选: 启用 SMMU 完整驱动 (给 GPU 也挂 IOMMU)
+**`gk20a_nonstall` 中断从不触发** = GPU 作业完成通知失效
+→ 内核只能在超时后认为作业完成 → 每帧 5 秒 → UI 1 FPS
 
-## 关键文件
-- device/xiaomi/mocha/hwc2/hwc/HwcDisplay.cpp  (Init, SetConfig)
-- device/xiaomi/mocha/hwc2/tegra/DcHead.cpp    (flip, 窗口管理)
-- device/xiaomi/mocha/gralloc/gralloc_tegra.cpp (线性强制)
-- kernel/xiaomi/mocha/drivers/iommu/tegra-smmu.c (mask 修复)
-- kernel/xiaomi/mocha/drivers/video/tegra/dc/dc.c (DC 驱动)
+设备树两个中断都声明了（<0 157 0x04>, <0 158 0x04>），IRQ 也注册成功
+（/proc/interrupts 里有 189/190），但 158 从未被硬件触发。
 
-## 参考
-- LineageOS android_kernel_nvidia_kernel (lineage-20_3.10)
-- SmokeR24.1-kernel (git: arttttt)
-- GitHub: 380583067 (user), mocha-R21.8 (kernel)
-- 代理: Clash Verge, 127.0.0.1:7897
+## 下一轮调查方向（按优先级）
+1. **gk20a nonstall 中断为何不触发**
+   - 看 `drivers/gpu/nvgpu/gk20a/` 的 MC 中断使能（mc_intr_en_1 位 for nonstall）
+   - 参考 SmokeR24.1 的同文件对比
+   - 可能是 NvRm 代际不匹配的一部分（与 VIC/Vulkan 失败同源）
+2. 若无解：检查 nvhost 是否有"无 nonstall 时轮询"的降级路径
+3. 临时缓解：调小 GPU fence 超时（治标）
+
+## 关键命令
+```bash
+# GPU 频率
+echo performance > /sys/class/devfreq/gk20a.0/governor
+# 帧耗时（GPU 时间）
+dumpsys gfxinfo com.android.launcher3 | grep -E "gpu percentile|HISTOGRAM"
+# 中断计数
+grep -E "gk20a" /proc/interrupts    # nonstall 应随时间增长
+```
+
+## 环境
+- 设备 61A1B189，/data 曾满（诊断文件占 1.7G，已清理）
+- 刷机必须用 `su -c`（系统态）或 TWRP 下直接 shell
+- system.img 是 sparse，必须 simg2img 转 raw
+- **流式刷入更快**：`cat raw.img | adb shell 'dd of=.../APP bs=4M'`
+- 代理：Clash Verge 127.0.0.1:7897（git 已配）
