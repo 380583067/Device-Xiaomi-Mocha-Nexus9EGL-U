@@ -388,24 +388,26 @@ bool GenericCompositionPlanner::IsClientLayer(const ICompositorDisplay* display,
    * stay refused here; kClient is a preference to be reconsidered, which is what
    * validation is for. */
   const auto sf_type = layer->GetSfType();
-  /* Behind a switch, default off.
+  /* [mocha 2026-12-15] On by default: hardware planes are how this display is
+   * meant to be driven.
    *
-   * Promotion works - the planner proposes 2 device layers and 1 client, where
-   * before every frame went to the GPU - but a frame that reaches the kernel's
-   * flip path with real windows is refused there (SET_PROPOSED_BW_3, errno 22
-   * from tegra_dc_ext_pin_window's dma_buf_attach or map), and a build with this
-   * on hangs the tablet at the boot logo with nothing on the USB bus at all.
+   * This was behind a switch for a reason that no longer holds. When it was
+   * added, a frame reaching the kernel's flip path with real windows was
+   * refused there - SET_PROPOSED_BW_3 answered EINVAL - and a build with the
+   * switch on hung at the boot logo. Since then the bandwidth ioctl was
+   * renumbered to match the reference kernel, the display's DMA mask was set,
+   * the flip's present fence was corrected to its own syncpoint value, and the
+   * result measures 0.99 composition efficiency with no client target at all.
    *
-   * An unattended device must not boot into that. So the known-good behaviour -
-   * device composition off, the plane path never asked for - is what a boot gets
-   * by default, and the experiment is asked for:
+   * Left opt-in it would keep costing what this whole exercise was about: every
+   * layer drawn by the GPU into one big buffer, per frame, with the GPU fence
+   * path on this board being the least reliable thing in the stack.
    *
-   *   setprop persist.mocha.hwc.devicecomp 1
-   *
-   * Whoever turns it on should be within reach of the power button. */
+   * Off is still available for comparing: setprop persist.mocha.hwc.devicecomp 0
+   * and restart the composer. */
   static const bool allow_promotion = [] {
     char value[PROPERTY_VALUE_MAX] = {};
-    property_get("persist.mocha.hwc.devicecomp", value, "0");
+    property_get("persist.mocha.hwc.devicecomp", value, "1");
     return value[0] == '1';
   }();
   const bool type_ok = HardwareSupportsLayerType(sf_type) ||

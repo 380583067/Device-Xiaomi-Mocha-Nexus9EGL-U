@@ -96,6 +96,9 @@ on post-fs-data
     # symptom; this is how the cause gets named.
     setprop vendor.hwc.trace 1
     setprop vendor.hwc.explain 1
+    # [mocha 2026-12-15] Hardware planes from the first frame; see the note in
+    # GenericCompositionPlanner.cpp for why this is no longer opt-in.
+    setprop persist.mocha.hwc.devicecomp 1
     # Camera fix: NvcImager_Open in the NVIDIA camera blob hard-codes "/dev/camera"
     # while the Tegra kernel registers /dev/camera.pcl (chr 10:53). The device tree
     # used to mkdir /dev/camera in "on init", which made the blob log "Is a directory"

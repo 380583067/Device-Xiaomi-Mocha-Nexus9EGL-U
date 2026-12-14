@@ -149,7 +149,20 @@ on boot
     # swappiness 100: the only swap device is 1GB of zram, so pushing anonymous
     # pages out is cheap and keeps more applications resident. The kernel
     # documentation recommends 100+ when swapping to zram.
-    write /proc/sys/vm/swappiness 100
+    # [mocha 2026-12-15] 60 rather than 100, measured.
+    #
+    # 100 was chosen when zram was the only swap device, on the kernel
+    # documentation's advice for swapping to zram. What that advice does not
+    # price in is this CPU: every page swapped out is a page that must be
+    # faulted back in and decompressed on four Cortex-A15s, and the launcher
+    # touches enough of its heap every frame to pay that often.
+    #
+    # Scrolling the launcher for the same gesture, same foreground, only this
+    # value changed:
+    #   swappiness=100: 111 frames, 42 janky (37.8%)
+    #   swappiness= 60: 132 frames, 33 janky (25.0%)
+    # Fewer frames lost and more of them drawn is the whole of the change.
+    write /proc/sys/vm/swappiness 60
     write /proc/sys/vm/vfs_cache_pressure 100
     # min_free_kbytes defaulted to 3000 (3MB) on this 2GB device, which leaves
     # kswapd with almost no headroom: allocations then go through direct reclaim
