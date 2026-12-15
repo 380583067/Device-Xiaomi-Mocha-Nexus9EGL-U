@@ -435,3 +435,47 @@ GPU 架构不同（GM20B vs GK20A），可能不兼容或破坏当前正常工�
 
 **注意**：343 的 `libEGL_tegra_impl.so` 在 495 里不存在（结构不同），
 可能需要同时调整 egl.cfg / 库加载路径。
+
+## 2026-12-15 下午 495.00 驱动实测结果：❌ 不兼容 K1，已回滚
+
+**测试的驱动集**（本地备份）：
+```
+/root/桌面/设备树备份/shieldtable/vendor/23/
+  proprietary_vendor_nvidia_common-lineage-23.0/rel-shield-r/nvgpu/lib/
+    hw/vulkan.tegra.so      8772 B      ← 真加载器（带诊断字符串）
+    libglcore.so           17022768 B   ← NVIDIA 495.00，含 vkCreateInstance
+    egl/libEGL_tegra.so     627208 B
+    egl/libGLESv1_CM_tegra.so 25300 B
+    egl/libGLESv2_tegra.so   58844 B
+```
+
+**两阶段测试**：
+1. 只换 vulkan 壳（8772B）+ 保留 343 glcore → `vkCreateInstance` 仍失败
+   （343 的 glcore 没有 vk 入口，符合预期）
+2. **整套换 495（glcore + 3 个 EGL 库）→ SurfaceFlinger SIGABRT，48 次崩溃，
+   显示完全死亡**
+
+**结论**：495.00 是 Shield TV（Tegra X1 / T210, GM20B）的驱动，
+与 mocha 的 Tegra K1（T124 / GK20A）**GPU 架构不兼容**，不能用在 K1 上。
+
+**已完整回滚**（从 `/data/glbackup/`）：
+```
+libglcore.so md5 恢复为 a5413d0fdabdc727e3525938a86827ff
+egl/*.so 全部恢复
+vulkan.tegra.so 恢复为 stock 11500 B
+验证: GLES = NVIDIA 343.00, 合成效率 1, boot=1, 0 崩溃, 桌面 629 色正常
+```
+
+**备份保留在 `/data/glbackup/`**（8 个文件 + egl/ 3 个），后续再试驱动可直接用。
+
+### 最终结论（Vulkan / 硬件解码器）
+
+**Vulkan 在 Tegra K1 上无法实现**：
+- 343 代际（唯一与当前 GLES 匹配的）**没有 Vulkan 实现**
+- 495 代际有实现但**是 X1 的，K1 装上去直接把 SurfaceFlinger 打死**
+- 361 的 libvkcore 缺匹配的 EGL
+
+**硬件解码器**：OMX 插件注册 0 组件（0x80001001 InsufficientResources），
+同源 NvRm 代际问题，换老分支库无效（已实测）。
+
+**两项均无法修复，保持软件解码 + 无 Vulkan 是唯一稳定选择。**
