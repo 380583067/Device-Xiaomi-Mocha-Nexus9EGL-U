@@ -382,6 +382,7 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     android.hardware.media.omx@1.0-service \
     libstagefrighthw \
+    libaeabi_shim \
     mctest
 
 # Media nvidia

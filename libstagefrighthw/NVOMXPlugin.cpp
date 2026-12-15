@@ -20,7 +20,6 @@
 
 #include <utils/Log.h>
 
-
 #include <dlfcn.h>
 #include <string.h>
 

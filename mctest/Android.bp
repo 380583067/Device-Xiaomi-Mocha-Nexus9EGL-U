@@ -1,7 +1,7 @@
 cc_binary {
     name: "mctest",
     srcs: ["mctest.cpp"],
-    shared_libs: ["libmediandk", "liblog"],
+    shared_libs: ["libmediandk", "liblog", "libdl", "libmediandk"],
     vendor: true,
     compile_multilib: "32",
 }
