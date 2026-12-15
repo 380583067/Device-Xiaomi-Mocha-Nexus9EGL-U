@@ -843,3 +843,48 @@ M media/libstagefright/omx/OMXNodeInstance.cpp
 
 ### 当前状态
 boot=1，电量 89%，软解正常，硬解在 configure 阶段失败。
+
+## 2026-12-15 深夜 诊断版刷入结果：OMX 组件从未被尝试
+
+### 已刷入含诊断的构建（OMXNodeInstance 的 PortDefinition 日志）
+结果：**诊断一条都没触发**。
+
+说明：**MediaCodec 根本没用 OMX.Nvidia 尝试配置** —— 不是 configure 失败，而是
+**这个组件从未进入候选列表**。
+
+### 关键证据
+```
+MX Player 选择过程:
+D MediaCodecList: codecHandlesFormat: no format, so no extra checks   ← 只出现 2 次
+```
+只有 **2 个候选**被检查（都是 c2.android 系）。
+
+而 IOmxStore 侧是好的：
+```
+I OmxStore: omx common prefix: 'OMX.Nvidia.'
+I OmxStore: node [OMX.google.*] not found in IOmx   ← 只有 google 的缺失
+（没有 OMX.Nvidia.* not found → Nvidia 节点是存在的）
+```
+
+### 结论：断点在 OmxInfoBuilder → MediaCodecList
+`frameworks/av/media/libstagefright/OmxInfoBuilder.cpp::buildMediaCodecList()`：
+```cpp
+sp<IOmxStore> omxStore = IOmxStore::getService();
+if (omxStore == nullptr) { ALOGE("Cannot find an IOmxStore service."); return NO_INIT; }
+... omxStore->listRoles(...)
+```
+IOmxStore 服务确实注册了（日志可见 `Registered ...::IOmxStore/default`），
+所以问题在 **listRoles 返回的 role 列表里没有 h264 解码角色**，
+或者返回了但被后续过滤掉。
+
+### 下一步（精确）
+在 `OmxInfoBuilder.cpp` 里加日志：
+1. `listRoles()` 返回多少条 role
+2. 其中 video/avc 解码的有几条
+3. 每个 role 的 componentName 是否被 writer 接受
+
+这能定位到是"role 列表空"还是"role 被过滤"。
+
+### 当前状态
+boot=1，电量 88%，软解正常。
+诊断代码已在树里（未提交的 5 个文件），下次构建即生效。
