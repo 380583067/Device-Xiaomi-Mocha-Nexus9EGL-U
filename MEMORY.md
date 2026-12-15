@@ -1139,3 +1139,48 @@ E ACodec: [OMX.Nvidia.h264.decode] ERROR(0x80001000)
 3. **OMX 服务缺 media 组**（打不开 /dev/tegra_avpchannel）← 最关键
 4. `MediaCodecList` 硬件优先排序
 5. `mctest` 诊断工具（vendor native）
+
+## 2026-12-15 深夜 最终测试：ACodec 容错补丁未解决问题
+
+### 已刷入含 ACodec 容错的构建，实测仍失败
+```
+I MediaCodec: [OMX.Nvidia.h264.decode] setting surface generation to 2197505
+E ACodec  : [OMX.Nvidia.h264.decode] ERROR(0x80001000)     ← 仍未解决
+E MediaCodec: Codec reported err 0x80001000
+→ 回退 c2.android.avc.decoder
+```
+
+### 关键诊断结果（本轮）
+1. **ACodec 的两个容错补丁没帮上**（setPortMode / ProfileLevel 不是失败点）
+2. **`mocha portdef` 诊断仍未触发** → `OMX_IndexParamPortDefinition` 成功
+3. **OMX 服务从未打开 `/dev/tegra_avpchannel`**：
+   ```
+   OMX 进程 fd: nvhost-ctrl, nvmap   ← 只有这两个
+   没有 avp
+   ```
+   → 失败发生在**到达 AVP 之前**（buffer/config 阶段）
+4. **SELinux 已是 Permissive**，无任何 avc 拒绝 → 不是权限问题
+5. `libnvavp.so` 确实需要 `/dev/tegra_avpchannel`（字符串确认），设备存在
+6. `libnvomx.so` 没有任何 `/dev/` 字符串（走其他库间接访问）
+
+### 最终判断
+失败在 **2014 年的 libnvomx 用 NvRm/nvmap 旧 ABI 分配缓冲** 这一步，
+而我们的内核 nvmap/nvhost 是 2013-2014 的、A16 的 gralloc 是现代的。
+`0x80001000 = OMX_ErrorInsufficientResources` 是 blob 内部的资源分配失败，
+不是权限、不是设备缺失、不是 SELinux。
+
+### 本会话硬解完整成果（从"不可能"到"卡在最后一层"）
+| 项 | 状态 |
+|---|---|
+| 推翻 msdec 误判（T124 用 AVP）| ✅ |
+| libstagefrighthw 源码构建 | ✅ 已修 |
+| nvavp 固件 9 个补齐 | ✅ 已修 |
+| **OMX 服务缺 media 组** | ✅ 已修（`9bdc0cd`）|
+| MediaCodecList 硬件优先排序 | ✅ 已修 |
+| `swcodec=true` 让 OMX 被选中 | ✅ 已验证（mctest）|
+| ACodec 容错补丁 | ⚠️ 无效 |
+| **2014 blob 的 NvRm 缓冲 ABI** | ❌ 最后卡点 |
+
+### 设备当前状态
+boot=1，电量 85%，软解正常，`swcodec` 属性重启后自动恢复默认。
+所有修复已提交推送（除 frameworks/av 的诊断代码保持未提交）。
