@@ -980,3 +980,54 @@ tegra_dc/nvmap 相关支持。这是 NVIDIA 2014 私有驱动，参考内核也�
 ### 最终状态
 boot=1，电量 87%，软解正常播放，属性已恢复为设备默认值。
 硬解：**确定不可能（内核层缺失）**
+
+## 2026-12-15 深夜 🔴🔴 推翻 msdec 误判！真正原因是 OMX 服务缺 media 组
+
+### 用户指出判断错误 —— 确认之前的 msdec 结论是错的
+
+**Tegra K1 (T124) 没有专用解码块**（`/dev/nvhost-msdec` 是 T210+ 的东西）。
+K1 的硬件解码器是 **AVP（Cortex-R4 协处理器）跑微码**：
+- 内核驱动 `drivers/media/platform/tegra/nvavp/nvavp_dev.c`，`CONFIG_TEGRA_NVAVP=y` ✓
+- 设备节点 `/dev/tegra_avpchannel` 存在 ✓
+- 固件 `nvavp_vid_ucode.bin`（驱动源码 `nvavp_dev.c:1011` 确认这个名字）✓ 已补
+- 用户态 `libnvavp.so` ✓
+
+所以 **AVP 链路本来完整**，硬解不是不可能。
+
+### 🎯 真正的 bug：OMX 服务不在 media 组
+```
+/dev/tegra_avpchannel : crw-rw---- media media (1013:1013) mode 660
+OMX 服务原配置        : group camera drmrpc mediadrm audio
+实测进程组            : Gid 1006, Groups 1005 1026 1031
+                        ❌ 没有 1013 (media) → 打不开 AVP 设备！
+```
+实测验证：持有 gid 1013 的进程能打开 `/dev/tegra_avpchannel`（AVP-OK），
+按原配置的 OMX 服务不能。
+
+**这就是 `OMX_ErrorInsufficientResources (0x80001000)` 的真正来源** ——
+设备打不开，不是解码器坏。
+
+### 已修复
+`device/xiaomi/mocha/initfiles/omx/android.hardware.media.omx@1.0-service.rc`
+```diff
+-    group camera drmrpc mediadrm audio
++    group camera drmrpc mediadrm audio media graphics
+```
+刷入后实测：
+```
+Groups: 1003 1005 1013 1026 1031   ← 1013 已加入 ✓
+```
+commit `9bdc0cd`，已推送。
+
+### 仍未解决：播放器仍选 c2.android
+MX Player（闭源）有自己的选择逻辑，无视 rank 属性：
+- 试过 `ccodec=4` + `omx_default_rank=0x100` → 仍选 c2.android
+- 试过 `ccodec=2` → 仍选 c2.android
+
+**下一轮**：用框架自带的 MediaPlayer/NuPlayer 路径测试（它走
+`MediaCodec::CreateByType` → `findMatchingCodecs`，会尊重 rank），
+或写一个最小测试 APK 直接 `createByCodecName("OMX.Nvidia.h264.decode")`。
+
+### 教训
+之前看到 mocha.mk 里"OMX 无法初始化"的注释就直接接受了，
+没有验证"为什么无法初始化"。实际是**权限问题**，可修。
