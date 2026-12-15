@@ -529,3 +529,44 @@ android_device_nvidia_t124-common    分支最远 = lineage-18.1
 | WireGuard | 不需要（用户态方案已够）|
 | Vulkan | 官方 K1 从未支持；arttttt 的也是走 T210 blob + 作者自评"噪声级收益" |
 | 硬件解码器 | **唯一值得试的方向：从源码构建 `hardware/nvidia/libstagefrighthw`** |
+
+## 2026-12-15 下午 libstagefrighthw 源码移植（已刷入验证）
+
+### 根因：源码一直在树里，但从没被用上
+```
+device/xiaomi/mocha/libstagefrighthw/     ← NVOMXPlugin.cpp 早就在
+   但 Android.mk 引用 A16 已删除的头路径 → 编译不出/不被用
+vendor/xiaomi/mocha/mocha-vendor-blobs.mk ← 又把 2014 预编译 .so 装到同路径
+                                            ← blob 后执行，赢了
+```
+运行时加载的一直是 2014 年二进制，而 A16 的 OMXStore 经 **VNDK** 绑定
+该接口 —— 2014 年的 .so 不可能满足。
+
+### 修复（4 处）
+1. 头路径 → `frameworks/native/headers/media_plugin`（+ openmax 子目录）
+2. 插件接口已入 VNDK → 加 `prebuilts/vndk/v34/arm/include/.../media_plugin`
+3. `LOCAL_VENDOR_MODULE := true`（原来被注释）+ `LOCAL_MULTILIB := 32`
+4. 从 `mocha-vendor-blobs.mk` 移除预编译 `.so`（避免覆盖源码产物）
+
+### 刷入验证结果
+```
+插件大小 = 5824 字节（源码版；预编译为 9516）✓
+boot=1, 崩溃=0, 合成效率=1, 电量 94% ✓
+
+修复前: E OMXStore: OMX plugin failed w/ error 0x80001001 after registering 0 components
+         I OmxStore: node [OMX.Nvidia.h264.decode] not found in IOmx   ← 逐个报错
+修复后: I OmxStore: omx common prefix: 'OMX.Nvidia.'                   ← 不再报错
+        （OMX.Nvidia.* 不再出现在 "not found" 列表里）
+```
+
+### 已推送
+```
+设备树 97c27df  stagefrighthw: build the OMX plugin from source, for this platform
+vendor 88da996  mocha: stop installing the prebuilt OMX plugin
+```
+
+### 下一步
+ABI 不匹配这个根本障碍已消除。剩下要用实际视频播放确认
+`libnvomx.so`（2014 OMX 核心）在正确插件 ABI 下能否枚举组件。
+设备上无视频播放器 App，需安装一个（如 Gallery/Photos）或用
+第三方测试工具验证。
