@@ -47,11 +47,7 @@
 /* [mocha 2026-12-12] Which door SetLayerBuffer closes, to a file. Layers reach
  * the planner with no buffer set, so the planner sends every one of them to the
  * GPU; this says where the buffer was dropped before that. */
-static void noteSetBuf(const char *what) {
-    if (FILE *f = fopen("/data/misc/hwc_setbuf.txt", "ae")) {
-        fprintf(f, "%s\n", what);
-        fclose(f);
-    }
+static void noteSetBuf(const char * /*what*/) {
 }
 
 namespace android::drm_hwcomposer {

@@ -677,21 +677,6 @@ std::unique_ptr<AtomicRequest> TegraAtomicStateManager::GetAtomicModeReqForArgs(
        * claimed (head 0 takes four), so this equality is the only other way
        * GetAtomicModeReqForArgs refuses - and a mode that differs by one field
        * reads exactly like a panel that cannot do it at all. */
-      if (FILE *f = fopen("/data/misc/hwc_modes.txt", "ae")) {
-        fprintf(f, "wanted: %s clock=%u h=%u/%u/%u/%u v=%u/%u/%u/%u type=%u\n",
-                args.display_mode->GetName().c_str(), wanted.clock,
-                wanted.hdisplay, wanted.hsync_start, wanted.hsync_end,
-                wanted.htotal, wanted.vdisplay, wanted.vsync_start,
-                wanted.vsync_end, wanted.vtotal, wanted.type);
-        for (const auto &m : modes_) {
-          const drmModeModeInfo &r = m.GetRawMode();
-          fprintf(f, "  known: %s clock=%u h=%u/%u/%u/%u v=%u/%u/%u/%u type=%u\n",
-                  m.GetName().c_str(), r.clock,
-                  r.hdisplay, r.hsync_start, r.hsync_end, r.htotal,
-                  r.vdisplay, r.vsync_start, r.vsync_end, r.vtotal, r.type);
-        }
-        fclose(f);
-      }
       return nullptr;
     }
 
@@ -1409,11 +1394,7 @@ std::string HowDrawn(bool reused, bool drawn, const partial::Plan &plan) {
 
 /* [mocha 2026-12-12] Every way Execute can answer, to a file. Guessing which
  * return fired has cost several rounds; this records them all in order. */
-static void noteExec(const char *what, long value) {
-    if (FILE *f = fopen("/data/misc/hwc_exec.txt", "ae")) {
-        fprintf(f, "%s (%ld)\n", what, value);
-        fclose(f);
-    }
+static void noteExec(const char * /*what*/, long /*value*/) {
 }
 
 int TegraAtomicStateManager::Execute(const AtomicRequest &request,

@@ -50,11 +50,6 @@ BufferInfoGetter *BufferInfoGetter::GetInstance() {
    * wrong answer. */
   if (g_buffer_info_getter == nullptr) {
     g_buffer_info_getter = LegacyBufferInfoGetter::CreateInstance();
-    if (FILE *f = fopen("/data/misc/hwc_getter.txt", "ae")) {
-      fprintf(f, "lazy GetInstance -> %s\n",
-              g_buffer_info_getter ? "non-null" : "NULL");
-      fclose(f);
-    }
   }
   return g_buffer_info_getter.get();
 }
@@ -85,15 +80,7 @@ int LegacyBufferInfoGetter::Init() {
       reinterpret_cast<const hw_module_t **>(&gralloc_));
   if (ret != 0) {
     ALOGE("Failed to open gralloc module");
-    if (FILE *f = fopen("/data/misc/hwc_getter.txt", "ae")) {
-      fprintf(f, "hw_get_module(gralloc) failed: %d\n", ret);
-      fclose(f);
-    }
     return ret;
-  }
-  if (FILE *f = fopen("/data/misc/hwc_getter.txt", "ae")) {
-    fprintf(f, "hw_get_module ok: %s\n", gralloc_->common.name);
-    fclose(f);
   }
 
   ALOGI("Using %s gralloc module: %s\n", gralloc_->common.name,

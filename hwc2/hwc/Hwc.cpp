@@ -240,10 +240,6 @@ bool Hwc::Init() {
    * fails to be described and the screen stays black. */
   if (BufferInfoGetter::GetInstance() == nullptr) {
     auto getter = device_->GetBackend().CreateBufferInfoGetter();
-    if (FILE *f = fopen("/data/misc/hwc_getter.txt", "ae")) {
-      fprintf(f, "CreateBufferInfoGetter -> %s\n", getter ? "non-null" : "NULL");
-      fclose(f);
-    }
     if (!getter) {
       /* [mocha 2026-12-11] Do not take the composer down over this. A composer
        * that initialises and refuses buffers can be diagnosed; one that returns
@@ -252,11 +248,6 @@ bool Hwc::Init() {
       ALOGE("Backend has no way to read a buffer; continuing without a getter");
     } else {
       BufferInfoGetter::Init(std::move(getter));
-      if (FILE *f = fopen("/data/misc/hwc_getter.txt", "ae")) {
-        fprintf(f, "after Init: GetInstance -> %s\n",
-                BufferInfoGetter::GetInstance() ? "non-null" : "NULL");
-        fclose(f);
-      }
     }
     BufferInfoGetter::Init(std::move(getter));
   }

@@ -299,21 +299,11 @@ bool HwcLayer::IsLayerUsableAsDevice() const {
 
   if (!has_buffer_set_) {
     if (no_buf.fetch_add(1) % 200u == 0u) {
-      if (FILE *f = fopen("/data/misc/hwc_usable.txt", "we")) {
-        fprintf(f, "no buffer set: %u\nfb null:      %u\nusable:       %u\n",
-                no_buf.load(), no_fb.load(), ok.load());
-        fclose(f);
-      }
     }
     return false;
   }
   if (layer_data_.fb == nullptr) {
     if (no_fb.fetch_add(1) % 200u == 0u) {
-      if (FILE *f = fopen("/data/misc/hwc_usable.txt", "we")) {
-        fprintf(f, "no buffer set: %u\nfb null:      %u\nusable:       %u\n",
-                no_buf.load(), no_fb.load(), ok.load());
-        fclose(f);
-      }
     }
     return false;
   }

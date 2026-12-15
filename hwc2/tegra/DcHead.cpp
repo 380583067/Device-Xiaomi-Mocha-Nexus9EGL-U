@@ -144,11 +144,6 @@ const std::vector<uint32_t> &DcHead::windows() {
         errno = 0;
         const bool claimed = tryClaimWindow(index);
         const int claim_errno = errno;
-        if (FILE *f = fopen("/data/misc/hwc_windows.txt", "ae")) {
-            fprintf(f, "head %d win %u: %s errno=%d\n", mIndex, index,
-                    claimed ? "claimed" : "refused", claim_errno);
-            fclose(f);
-        }
         if (claimed)
             mOwnedWindows.push_back(index);
     }
@@ -377,11 +372,7 @@ static struct tegra_dc_ext_flip_4 enclose(
  * modeset carries no layers) or the controller refusing the bandwidth proposal.
  * logcat cannot hold the line - the composer restarts every few seconds while
  * the system boots - so it goes where the rest of this investigation went. */
-static void noteDcTest(const char *what, long value) {
-    if (FILE *f = fopen("/data/misc/hwc_dctest.txt", "ae")) {
-        fprintf(f, "%s (%ld)\n", what, value);
-        fclose(f);
-    }
+static void noteDcTest(const char * /*what*/, long /*value*/) {
 }
 
 int DcHead::test(const std::vector<Window> &windows) {
@@ -405,18 +396,6 @@ int DcHead::test(const std::vector<Window> &windows) {
     if (ioctl(mFd.get(), TEGRA_DC_EXT_SET_PROPOSED_BW_3, &proposal) < 0) {
         int err = -errno;
         noteDcTest("test: SET_PROPOSED_BW_3 refused, errno", (long)errno);
-        if (FILE *f = fopen("/data/misc/hwc_bw.txt", "ae")) {
-            static int noted = 0;
-            if (noted < 6) {
-                ++noted;
-                fprintf(f, "bw refused: win_num=%u limit=%d indices=",
-                        (unsigned)proposal.win_num, 5 /* DC_N_WINDOWS */);
-                for (size_t k = 0; k < windows.size(); ++k)
-                    fprintf(f, "%d,", windows[k].index);
-                fprintf(f, "\n");
-            }
-            fclose(f);
-        }
         HWC_LOGD("head %d: %zu window(s) will not fit: %s", mIndex,
                  windows.size(), strerror(-err));
         return err;
@@ -465,17 +444,6 @@ int DcHead::flip(const std::vector<Window> &windows, UniqueFd *outPostFence) {
             window.sourceHeight > 0)
             shown.push_back(window);
 
-    if (FILE *f = fopen("/data/misc/hwc_flip.txt", "ae")) {
-        static int noted = 0;
-        if (noted < 6) {
-            ++noted;
-            fprintf(f, "flip: %zu described, %zu shown\n", windows.size(),
-                    shown.size());
-            fclose(f);
-        } else {
-            fclose(f);
-        }
-    }
 
     /* Nothing to show is not a failure to show it. The controller refuses a flip
      * with no windows outright (sanitize_flip_args: "if (!used_windows) return
@@ -484,14 +452,6 @@ int DcHead::flip(const std::vector<Window> &windows, UniqueFd *outPostFence) {
      * the driver will not take is what turned a mode change into kConfigFailed;
      * reporting success without the ioctl lets the mode change stand. */
     if (shown.empty()) {
-        if (FILE *f = fopen("/data/misc/hwc_flip.txt", "ae")) {
-            static int noted_empty = 0;
-            if (noted_empty < 4) {
-                ++noted_empty;
-                fprintf(f, "flip: nothing to show, reported success\n");
-            }
-            fclose(f);
-        }
         return 0;
     }
 
@@ -513,27 +473,6 @@ int DcHead::flip(const std::vector<Window> &windows, UniqueFd *outPostFence) {
 
     if (ioctl(mFd.get(), TEGRA_DC_EXT_FLIP4, &flip) < 0) {
         int err = -errno;
-        if (FILE *f = fopen("/data/misc/hwc_flip.txt", "ae")) {
-            fprintf(f, "flip: FLIP4 refused errno=%d (%s) windows=%zu win_num=%u "
-                    "winptr=%llu dirty=%u,%u,%u,%u nr_elem=%u\n",
-                    errno, strerror(errno), shown.size(),
-                    (unsigned)flip.win_num, (unsigned long long)flip.win,
-                    flip.dirty_rect[0], flip.dirty_rect[1],
-                    flip.dirty_rect[2], flip.dirty_rect[3],
-                    (unsigned)flip.nr_elements);
-            for (size_t k = 0; k < shown.size(); ++k) {
-                const Window &w = shown[k];
-                fprintf(f, "   win=%d idx=%u fmt=0x%x src=%.0fx%.0f+%.0f+%.0f "
-                           "dst=%dx%d+%d+%d off=%u stride=%u offU=%u strideUV=%u "
-                           "blend=0x%x flags=0x%x z=%u\n",
-                        w.index, (unsigned)attrs[k].index,
-                        w.pixelFormat, w.sourceWidth, w.sourceHeight,
-                        w.sourceX, w.sourceY, w.outWidth, w.outHeight,
-                        w.outX, w.outY, w.offset, w.stride, w.offsetU,
-                        w.strideUV, attrs[k].blend, attrs[k].flags, w.z);
-            }
-            fclose(f);
-        }
         HWC_LOGE("head %d: FLIP4 with %zu window(s): %s", mIndex,
                  shown.size(), strerror(-err));
         return err;
@@ -542,10 +481,6 @@ int DcHead::flip(const std::vector<Window> &windows, UniqueFd *outPostFence) {
         static int ok_logged = 0;
         if (ok_logged < 3) {
             ++ok_logged;
-            if (FILE *f = fopen("/data/misc/hwc_flip.txt", "ae")) {
-                fprintf(f, "flip: FLIP4 OK windows=%zu\n", windows.size());
-                fclose(f);
-            }
         }
     }
 

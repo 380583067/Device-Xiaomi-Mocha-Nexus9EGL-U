@@ -57,11 +57,7 @@ const HwcLayer* GetCursorLayer(const std::vector<const HwcLayer*>& layers) {
 /* [mocha 2026-12-12] Why everything goes to the GPU, to a file. SurfaceFlinger
  * reports usesDeviceComposition=false for every frame, and this function has two
  * early exits that flatten the whole scene - either one would explain it. */
-static void notePlan(const char *what, size_t layers) {
-  if (FILE *f = fopen("/data/misc/hwc_plan.txt", "ae")) {
-    fprintf(f, "plan: %s (layers=%zu)\n", what, layers);
-    fclose(f);
-  }
+static void notePlan(const char * /*what*/, size_t /*layers*/) {
 }
 
 auto GenericCompositionPlanner::ValidateDisplay(
@@ -269,14 +265,6 @@ auto GenericCompositionPlanner::ValidateDisplay(
     /* [mocha 2026-12-12] This is the branch that sends every layer to the GPU.
      * validate_and_test() refused the plan and nothing says why, so record the
      * error the commit sink answered with along with the split that was tried. */
-    if (FILE *f = fopen("/data/misc/hwc_planner.txt", "ae")) {
-        fprintf(f, "plan refused: err=%d layers=%zu device=%zu client_start=%zu "
-                   "client_size=%zu cursor=%d\n",
-                commit_status.error_code, layers.size(),
-                layers.size() - std::min(layers.size(), client_size),
-                client_start, client_size, cursor_layer != nullptr);
-        fclose(f);
-    }
     validated_composition = GetFlattenedComposition(layers,
                                                     FlattenReason::
                                                         kValidateFailed);
@@ -422,13 +410,6 @@ bool GenericCompositionPlanner::IsClientLayer(const ICompositorDisplay* display,
   {
     static std::atomic<uint32_t> noted{0};
     if (noted.fetch_add(1) % 150u == 0u) {
-      if (FILE *f = fopen("/data/misc/hwc_clientlayer.txt", "we")) {
-        fprintf(f, "client=%d effect=%d type_ok=%d usable=%d ctm=%d scaling=%d "
-                   "sfType=%d\n",
-                (int)is_client, (int)has_effect, (int)type_ok, (int)usable,
-                (int)ctm_gpu, (int)scaling_gpu, (int)layer->GetSfType());
-        fclose(f);
-      }
     }
   }
   return is_client;

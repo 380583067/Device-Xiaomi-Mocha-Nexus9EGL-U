@@ -819,11 +819,6 @@ HwcDisplay::ConfigError HwcDisplay::SetConfig(ConfigId config) {
   if (const auto result = ExecuteAtomicCommit(commit_args);
       !result.IsSuccess()) {
     ALOGE("Blocking config failed with err=%d.", result.GetStatus().error_code);
-    if (FILE *f = fopen("/data/misc/hwc_setcfg.txt", "ae")) {
-      fprintf(f, "SetConfig failed: error_code=%d\n",
-              result.GetStatus().error_code);
-      fclose(f);
-    }
     return HwcDisplay::ConfigError::kConfigFailed;
   }
 
@@ -1493,12 +1488,6 @@ void HwcDisplay::SetPipeline(std::shared_ptr<DisplayPipeline> pipeline) {
      * once per attempt, and "we" here threw all of it away and left only this
      * line - which is why three runs in a row reported the failure without ever
      * naming it. */
-    if (FILE *f = fopen("/data/misc/hwc_init_v2.txt", "ae")) {
-      fprintf(f, "display %d: pipeline init failed after %d attempt(s)\n"
-                 "handle=%" PRIu64 "\n",
-              (int)handle_, 3 /* attempts */, (uint64_t)handle_);
-      fclose(f);
-    }
     /* The fallback restates, field by field, the state the headless
      * branch of Init builds. Deinit alone is not enough: the failed Init
      * may have left real configs behind, with the active id still
@@ -1654,11 +1643,7 @@ void HwcDisplay::InitHdrSupported() {
  * the refusals inside Init() it is could not be read from logcat - the composer
  * restarts every few seconds while the system boots and the line is gone before
  * anyone looks. A file survives that. */
-static void noteInitFailure(const char *stage, int value) {
-  if (FILE *f = fopen("/data/misc/hwc_init_v2.txt", "ae")) {
-    fprintf(f, "Init refused at: %s (%d)\n", stage, value);
-    fclose(f);
-  }
+static void noteInitFailure(const char * /*stage*/, int /*value*/) {
 }
 
 bool HwcDisplay::Init() {
