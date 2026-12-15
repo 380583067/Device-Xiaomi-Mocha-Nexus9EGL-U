@@ -1031,3 +1031,61 @@ MX Player（闭源）有自己的选择逻辑，无视 rank 属性：
 ### 教训
 之前看到 mocha.mk 里"OMX 无法初始化"的注释就直接接受了，
 没有验证"为什么无法初始化"。实际是**权限问题**，可修。
+
+## 2026-12-15 深夜 🟢🟢 硬解重大突破：能被选中了！只差最后一步
+
+### 突破 1：找到让 OMX 被选中的条件
+写了测试工具 `device/xiaomi/mocha/mctest/`（vendor native，用 NDK MediaCodec API）：
+
+```
+默认:              createDecoderByType(video/avc) -> c2.android.avc.decoder
+setprop debug.stagefright.swcodec true:
+                   createDecoderByType(video/avc) -> OMX.Nvidia.h264.decode  ✓✓✓
+```
+
+**原因**：`MediaCodecList::findMatchingCodecs()` 里
+```cpp
+if (flags & kPreferSoftwareCodecs || property_get_bool("debug.stagefright.swcodec", false)) {
+    matches->sort(compareSoftwareCodecsFirst);   // 只有这时才排序！
+}
+```
+默认**不排序**，用 `findCodecByType` 的原始顺序（C2 先）。设 `swcodec=true`
+才触发排序 —— 而我把比较器改成了**硬件优先**，于是 OMX.Nvidia 排到第一。
+
+### 突破 2：硬件解码器真的被选中并尝试初始化
+```
+I MediaCodec: [OMX.Nvidia.h264.decode] setting surface generation to 12359681
+E OMXNodeInstance: getParameter(Nvidia.h264.decode, ??(0x6f600011)) ERROR: Not...
+E OMXNodeInstance: getConfig(Nvidia.h264.decode, ConfigAndroidVendorExtension(...))
+E ACodec: [OMX.Nvidia.h264.decode] ERROR(0x80001000)
+E ACodec: forcing the release of codec
+→ 回退 c2.android.avc.decoder
+```
+
+**`0x6f600011` = `OMX_IndexParamProducerUsageBits`** —— Android 8+ 才引入的扩展参数，
+2014 年的 OMX blob 不认识。`ConfigAndroidVendorExtension` 同理。
+
+### 注意：`mocha portdef` 诊断**没触发** → PortDefinition 这次成功了！
+之前"PortDefinition 被拒"的假设被推翻 —— 真正失败在更后面（buffer/surface 协商）。
+
+### 完整的四层障碍（最终修正版）
+| 层 | 问题 | 状态 |
+|---|---|---|
+| 1 | libstagefrighthw 2014 ABI | ✅ 已修（源码构建）|
+| 2 | nvavp 固件缺失 | ✅ 已修（9 个固件进镜像）|
+| 3 | OMX 服务缺 media 组 → 打不开 AVP | ✅ 已修（`9bdc0cd`）|
+| 4 | **2014 OMX blob 不认识 A16 的扩展参数/缓冲 ABI** | ⬅ 当前卡这里 |
+
+### 下一步
+`getParameter(OMX_IndexParamProducerUsageBits)` 和
+`getConfig(ConfigAndroidVendorExtension)` 失败本身不一定致命（ACodec 通常容错），
+真正致命的是紧跟的 `ERROR(0x80001000)`。
+需要在 ACodec 里加日志，确认失败发生在：
+- allocate buffers（gralloc 分配）
+- 还是 OMX_Configure/OMX_Start
+
+**如果只是扩展参数不被支持，可以在 ACodec/OMXNodeInstance 里对
+`OMX_IndexParamProducerUsageBits` 等 Android 扩展做容错处理** —— 这是有希望的。
+
+### 工具
+`mctest` 已加入 PRODUCT_PACKAGES，可随时推 `/data/local/tmp/mctest` 测试。

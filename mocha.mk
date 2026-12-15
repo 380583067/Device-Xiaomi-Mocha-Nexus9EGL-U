@@ -381,7 +381,8 @@ PRODUCT_PACKAGES += \
 # Media_omx config
 PRODUCT_PACKAGES += \
     android.hardware.media.omx@1.0-service \
-    libstagefrighthw
+    libstagefrighthw \
+    mctest
 
 # Media nvidia
 PRODUCT_COPY_FILES += \
