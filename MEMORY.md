@@ -794,3 +794,52 @@ MX Player 的 shared_prefs 没读到（可能存别处或需要 root 权限）�
 
 若显式选 OMX 后仍失败，则会看到 OMX 组件 open/configure 阶段的错误，
 那才是真正需要深挖的地方。
+
+## 2026-12-15 夜 硬解调试：找到确切的失败点
+
+### 1. codec 排序 bug（已修，但非充分条件）
+`MediaCodecList.cpp` 的 `compareSoftwareCodecsFirst()` 把**软件编解码器排在硬件前面**：
+```cpp
+// sort order 1: software codecs are first (lower)
+return isSoftwareCodec2 - isSoftwareCodec1;   // c2.android.* 优先于 OMX.Nvidia.*
+```
+已改为硬件优先（commit `95bf3fc`，frameworks/av）。
+但实测播放仍选 `c2.android.avc.decoder` → 说明**排序不是主因**，
+OMX 组件可能压根没进 MediaCodecList 的列表。
+
+### 2. 🔑 真正的失败点（之前会话已发现，但诊断代码从未提交！）
+`frameworks/av/media/libstagefright/omx/OMXNodeInstance.cpp` 里有**未提交**的
+诊断代码（日期 2026-12-10），注释原文：
+
+> The 2014 NVIDIA AVC decoder refuses **OMX_IndexParamPortDefinition** and then
+> fails configure with **OMX_ErrorInsufficientResources**. Print exactly what it
+> was given and what it answered, once per distinct port/direction, so the
+> rejected field can be identified instead of guessed.
+
+**这说明**：
+- OMX 组件能被创建（与我今天验证一致 ✓）
+- 但 `setParameter(OMX_IndexParamPortDefinition)` 被**拒绝**
+- 之后 configure 返回 `OMX_ErrorInsufficientResources`
+- 框架于是回退到软解
+
+### 3. 还有 5 个未提交的 frameworks/av 改动（都是之前会话的诊断/修复）
+```
+M media/codec2/hal/aidl/BufferTypes.cpp
+M media/codec2/vndk/C2AllocatorGralloc.cpp
+M media/libstagefright/ACodec.cpp
+M media/libstagefright/FrameDecoder.cpp
+M media/libstagefright/omx/OMXNodeInstance.cpp
+```
+**这些从未被编译进系统** —— 所以那份 PortDefinition 诊断日志一直没被看到！
+
+### 下一步（明确）
+1. 构建时包含这 5 个改动（尤其是 OMXNodeInstance 的诊断）
+2. 强制播放器用 OMX 解码器
+3. 读 `mocha portdef port=... dir=... err=... bufCnt=... bufSize=... fmt=... color=... WxH stride=...`
+   → **就能看到具体是哪个字段被拒**
+4. 按被拒字段修 `ACodec`/`OMXNodeInstance` 里的参数填充
+
+**注意**：我误把 5 个文件卷进过我的 commit，已修正 —— 现在只有 MediaCodecList.cpp 是我的。
+
+### 当前状态
+boot=1，电量 89%，软解正常，硬解在 configure 阶段失败。
