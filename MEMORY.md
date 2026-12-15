@@ -395,3 +395,43 @@ E vndksupport: Could not load libstagefright_softomx_plugin.so from default name
 ### 最终结论
 **Vulkan 与硬件解码器在当前 343 驱动栈下都无法修复**，
 换老分支驱动无效（已验证三个仓库四个版本）。保持现状（软件解码）是正确选择。
+
+## 2026-12-15 下午 🔑 本地备份里找到真正的 Vulkan 实现
+
+**用户本地路径**：`/root/桌面/设备树备份`
+
+**扫描结果**（所有 vulkan.tegra.so 按大小/版本分类）：
+
+| 大小 | 来源 | libglcore 版本 | 含 vkCreateInstance | 结论 |
+|---|---|---|---|---|
+| 11500 | 本机 stock / nvidia-10 | 343.00 | ❌ | 失败 |
+| 18200 | q / oreo / mokee | 343.00 | ❌ | 失败 |
+| 18272 | shield cm-14.1 / yellowstone | 343.00 | ❌ | 失败 |
+| 15920/14936 | shield 15.1/8.1 (lib64) | ? | ? | 64位，不可用 |
+| **8772** | **proprietary_vendor_nvidia_common-lineage-23.0** | **495.00** | **✅ 有** | **唯一可行候选** |
+
+**关键路径**：
+```
+/root/桌面/设备树备份/shieldtable/vendor/23/
+  proprietary_vendor_nvidia_common-lineage-23.0/rel-shield-r/nvgpu/lib/
+    hw/vulkan.tegra.so      8772 B   ← 真加载器，带错误信息字符串
+                                       ("libglcore not found" / "Could get create a vulkan instance")
+    libglcore.so            17022768 B ← NVIDIA 495.00，含 vkCreateInstance ✓
+    egl/libEGL_tegra.so     627208 B
+    egl/libGLESv2_tegra.so  58844 B
+    libnvrm_*.so / libnvrmvkif.so 等完整一套
+```
+
+**这是完整配套的一套 495.00 驱动（含真实 Vulkan）**，而当前用的是 343.00。
+
+**风险**：495.00 来自 Shield TV（Tegra X1/T210），mocha 是 Tegra K1（T124/GK20A）。
+GPU 架构不同（GM20B vs GK20A），可能不兼容或破坏当前正常工作的 GLES。
+
+**下一轮测试方法**（安全）：
+1. 备份当前 `/vendor/lib` 下所有 GL/EGL/NV 库
+2. 整套替换为 495.00（egl/ + libglcore + libnvrm* + hw/vulkan.tegra.so）
+3. 重启 composer，看 GLES 是否仍工作 + Vulkan 是否起来
+4. **失败立即回滚**（已有备份）
+
+**注意**：343 的 `libEGL_tegra_impl.so` 在 495 里不存在（结构不同），
+可能需要同时调整 egl.cfg / 库加载路径。
