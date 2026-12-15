@@ -479,3 +479,53 @@ vulkan.tegra.so 恢复为 stock 11500 B
 同源 NvRm 代际问题，换老分支库无效（已实测）。
 
 **两项均无法修复，保持软件解码 + 无 Vulkan 是唯一稳定选择。**
+
+## 2026-12-15 傍晚 用户提供的仓库逐个核查结论
+
+### 1. LineageOS/android_kernel_nvidia_wireguard
+**是什么**：WireGuard VPN 内核模块的 backport 仓库（REPLACES for Linux 3.10–5.5，
+因为 WireGuard 到 5.6 才并入主线）。LineageOS 为跑 3.10 的 NVIDIA 设备维护。
+
+**我们需要吗**：**不需要**（除非要 WireGuard VPN）
+- 我们内核 defconfig 无 `CONFIG_WIREGUARD`，内核树无 wireguard 源
+- 设备上无 wireguard 模块
+- Android 16 上 WireGuard 客户端默认用 **userspace 实现（wireguard-go）**，不依赖内核模块
+- 结论：可选功能，与本次图形/解码目标无关
+
+### 2. 官方 LineageOS 对 T124（K1）的支持止步于 A11
+```
+android_device_nvidia_shieldtablet   分支最远 = lineage-18.1
+android_device_nvidia_t124-common    分支最远 = lineage-18.1
+```
+**lineage-18.1 的 shieldtablet 设备树里一条 Vulkan 引用都没有。**
+
+→ 官方从未给 K1 上 A12+，也从未 ship 过 Vulkan。这解释了为什么 361 那套
+  Vulkan 只在 A11 时代存在，且在 A16 的 libEGL 加载器前就被拒。
+
+### 3. android_device_nvidia_shield-common @ lineage-23.2（官方 A16）
+只有 keylayout/overlay/permissions/vendor makefile，**无任何 Vulkan/hwcvk 配置**。
+→ 官方 A16 的 Shield 支持也不带 Vulkan。
+
+### 4. arttttt 那套（用户说支持 Vulkan）
+- `android_device_xiaomi_mocha` lineage-19.1 的 `device.mk` 确实打包 `hwcvk.tegra`
+- 但它自己的注释写明这是**边际优化**：
+  ```
+  "the composer's own GPU path ... Kept by the owner's decision after an
+   interleaved A/B of three runs each (3x Settings<->HOME): missed vsyncs
+   75 with it against 70 without, within noise"
+  ```
+  → **有它 75 次丢帧，没它 70 次 —— 在噪声范围内**，作者只是"决定保留"
+- 其 vendor 的 `shield/hal/lib/hw/vulkan.tegra.so` 来自 **Shield TV (T210)**
+  （mocha 通过 `vendor/nvidia/shield/mocha.mk` 继承）
+
+### 5. arttttt 真正有价值的东西：`android_hardware_nvidia_libstagefrighthw`
+`lineage.dependencies` 里声明 → `hardware/nvidia/libstagefrighthw`
+**这是 OMX 插件的源码**，而我们现在用的是 2014 年预编译 .so。
+这可能是修好硬件解码器的唯一路径（我们目前的失败正是 OMX 插件注册 0 个组件）。
+
+### 总结
+| 项 | 结论 |
+|---|---|
+| WireGuard | 不需要（用户态方案已够）|
+| Vulkan | 官方 K1 从未支持；arttttt 的也是走 T210 blob + 作者自评"噪声级收益" |
+| 硬件解码器 | **唯一值得试的方向：从源码构建 `hardware/nvidia/libstagefrighthw`** |
