@@ -607,3 +607,24 @@ libstagefrighthw 源码版已刷入并验证：
 - `0x80001001 after registering 0 components` 错误**已消失** ✓
 - `OmxStore: omx common prefix: 'OMX.Nvidia.'` 正常识别 ✓
 - **最终组件枚举需要 App 内实际播放验证**（无人职守无法点播放按钮）
+
+## 2026-12-15 夜 MX Player 无人职守测试（未完成验证）
+
+**已安装**：`com.mxtech.videoplayer.ad`（来自 /root/桌面/米板1软件/）
+
+**阻塞点**：MX Player 首启需要协议同意 + 授权向导，且播放需在 UI 内操作。
+自动化尝试（tap 屏幕中心/底部、BACK 键）能把它拉起到前台
+（topResumedActivity = com.mxtech.vid...），但**始终没触发 MediaCodec 创建**，
+logcat 里没有任何 CCodec/OMX.Nvidia 记录。
+
+**结论**：硬件解码的最终验证**必须有人在设备前点一下播放**。
+无人职守的自动化点击不可靠（App 首启流程、播放器手势层都会吃掉点击）。
+
+**下次验证步骤（有人在场时）**：
+1. 打开 MX Player → 设置 → 解码器 → 勾选「HW+」/「HW」
+2. 播放 /sdcard/Movies/bars.mp4
+3. 立刻 `adb logcat -d | grep -iE "OMX.Nvidia|CCodec|MediaCodec"` 看：
+   - 出现 `OMX.Nvidia.h264.decode` → **硬件解码成功** ✓
+   - 只有 `c2.android.avc.decoder` → 仍走软件，需继续查 libnvomx 的枚举
+
+**当前设备状态**：boot=1，电量 95%，崩溃 0，合成效率 0.994，adb 稳定。
