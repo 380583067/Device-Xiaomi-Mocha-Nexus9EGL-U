@@ -888,3 +888,46 @@ IOmxStore 服务确实注册了（日志可见 `Registered ...::IOmxStore/defaul
 ### 当前状态
 boot=1，电量 88%，软解正常。
 诊断代码已在树里（未提交的 5 个文件），下次构建即生效。
+
+## 2026-12-15 深夜 🔑🔑 硬件解码组件确认在列表中（只剩选择问题）
+
+### 加 OmxInfoBuilder 诊断后的决定性证据
+```
+E OmxInfoBuilder: mocha omx: roles=26 allowSurface=1
+E OmxInfoBuilder: mocha omx: role type=video/avc  enc=0 nodes=[OMX.Nvidia.h264.decode,OMX.Nvidia.h26...]
+E OmxInfoBuilder: mocha omx: role type=video/hevc enc=0 nodes=[OMX.Nvidia.h265.decode]
+E OmxInfoBuilder: mocha omx: role type=video/3gpp enc=0 nodes=[OMX.Nvidia.h263.decode]
+E OmxInfoBuilder: mocha omx: role type=video/mpeg2 enc=0 nodes=[OMX.Nvidia.mpeg2v.decode]
+E OmxInfoBuilder: mocha omx: role type=video/mp4v-es enc=0 nodes=[OMX.Nvidia.mp4.decode]
+E OmxInfoBuilder: mocha omx: role type=video/x-vnd.on2.vp8 enc=0 nodes=[OMX.Nvidia.vp8.decode]
+E OmxInfoBuilder: mocha omx: role type=video/avc enc=1 nodes=[OMX.Nvidia.h264.encoder]
+```
+
+**OMX.Nvidia 的 h264/h265/h263/mpeg2/mp4v/vp8 解码器全部真实存在于
+MediaCodecList 的 role 列表中。**
+
+所以：硬件解码**不是不可用**，而是**没被选中**。
+
+### 已排除的原因
+1. ~~组件缺失~~ → 在列表里 ✓
+2. ~~固件缺失~~ → 已补齐 ✓
+3. ~~插件 ABI~~ → 已修 ✓
+4. **rank 太低**：`debug.stagefright.omx_default_rank = 768`（默认应为 0x100=256）
+   → 试过运行时设为 0，MX Player 仍选 c2.android
+
+### 关键判断
+MX Player（闭源）不使用 `MediaCodecList::findMatchingCodecs`（我改的那个），
+而是自己遍历 `getCodecInfos()` 按自己的启发式选择。
+
+### 下一步（最直接）
+**禁用软件解码器**，让 OMX 成为唯一选择：
+```bash
+# 方式1: 在 media_codecs.xml 里把 c2.android.avc.decoder 标记 disabled
+# 方式2: 用 codec2 store 的 disabled list 属性
+```
+禁用后 MX Player 别无选择，只能用 OMX.Nvidia.h264.decode。
+那时会触发 configure，就能看到 `mocha portdef` 诊断（或被拒字段）。
+
+### 当前状态
+boot=1，电量 88%，软解正常。诊断代码在树里（未提交）。
+设备上已装 3 轮诊断构建，`rolename=[...]` 日志确认组件齐全。
