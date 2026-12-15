@@ -1,0 +1,28 @@
+# [mocha 2026-12-15] The OMX service needs the media group, because that is who
+# owns the AVP channel this board's hardware decoder runs on.
+#
+# Tegra K1 has no dedicated decode block: there is no /dev/nvhost-msdec, and no
+# msdec driver in any kernel available for it. The decoder is the AVP - a
+# Cortex-R4 that runs nvavp_vid_ucode.bin - and userspace reaches it through
+# /dev/tegra_avpchannel, which the kernel creates as:
+#
+#   crw-rw----  media media /dev/tegra_avpchannel
+#
+# This file used to grant only "camera drmrpc mediadrm audio", so the service
+# ran with gid 1006 and groups 1005/1026/1031 - never 1013, the media group -
+# and could not open the channel at all. Measured, a process holding gid 1013
+# opens /dev/tegra_avpchannel; the service as configured then does not.
+#
+# That is the failure the platform reported as OMX_ErrorInsufficientResources
+# from the NVIDIA decoders, which read as "the decoder is broken" and was
+# worked around by ranking those decoders last. graphics is added alongside,
+# for the buffers the decoder hands back.
+service vendor.media.omx /vendor/bin/hw/android.hardware.media.omx@1.0-service
+    class main
+    user mediacodec
+    group camera drmrpc mediadrm audio media graphics
+    ioprio rt 4
+    task_profiles ProcessCapacityHigh
+
+on boot
+    setprop debug.stagefright.omx_default_rank 0x100

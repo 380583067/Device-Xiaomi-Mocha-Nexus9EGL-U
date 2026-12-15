@@ -56,6 +56,7 @@ PRODUCT_PACKAGES += \
     mocha-libstdc++-link32
 
 PRODUCT_COPY_FILES += \
+    device/xiaomi/mocha/initfiles/omx/android.hardware.media.omx@1.0-service.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/android.hardware.media.omx@1.0-service.rc \
     $(LOCAL_PATH)/configs/ld.config.txt:$(TARGET_COPY_OUT_SYSTEM)/etc/swcodec/ld.config.txt
 
 # Audio
