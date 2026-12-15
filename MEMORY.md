@@ -1184,3 +1184,57 @@ E MediaCodec: Codec reported err 0x80001000
 ### 设备当前状态
 boot=1，电量 85%，软解正常，`swcodec` 属性重启后自动恢复默认。
 所有修复已提交推送（除 frameworks/av 的诊断代码保持未提交）。
+
+## 2026-12-15 深夜 🏆🏆🏆 硬件视频解码完整修复成功！
+
+### 最终结果（全部实测验证）
+```
+mctest 端到端:
+  decoder: OMX.Nvidia.h264.decode
+  RESULT: fed 60 samples, decoded 61 frames -> HARDWARE DECODE WORKS
+
+Glimpse（框架 NuPlayer 路径，真实 Surface）:
+  I MediaCodec: [OMX.Nvidia.h264.decode] setting surface generation
+  屏幕显示视频（100% 非黑，561 色）
+  /dev/nvhost-vic 打开 ×2  ← T124 解码引擎是 VIC，不是 AVP 通道，也不是 msdec
+  无 0x80001000（-1010 全为容错协商）
+```
+
+### 完整的失败链与修复（五层）
+| # | 障碍 | 修复 | 提交 |
+|---|---|---|---|
+| 1 | libstagefrighthw 2014 ABI，VNDK 不匹配 → 注册 0 组件 | 源码构建 | 设备树 97c27df |
+| 2 | nvavp 固件清单引用但文件缺失 → OMX_Init 0x80001000 | 补 9 个固件进镜像 | vendor 0bae1bc |
+| 3 | OMX 服务缺 media 组 → 打不开 AVP 设备 | .rc 加 media graphics 组 | 设备树 9bdc0cd |
+| 4 | **libnvmmlite_video.so dlopen 失败：libcuda 解析不到 __aeabi_*** | **libaeabi_shim.so + patchelf DT_NEEDED** | 设备树 d6e53d7 |
+| 5 | **libcuda.so 是错误版本（需 NvPHSSetThrottle，所有 libphs 都没有）** | **换成配套版（mocha cm-14.1-newEGL = Jetson 7.1，md5 971acbb9）** | vendor a84a872 |
+
+### 第 4/5 层的发现过程（本轮的关键）
+1. NVIDIA 自己的调试输出定位：`NvxVideoDecoderAcquireResources : NvxNvMMLiteTransformOpen failed` + `Unable to find block: 105`
+2. block 105 = 视频解码 block，由 `libnvmmlite.so` 动态加载 `libnvmmlite_video.so` 提供
+3. maps 证明该插件从未被加载 → dlopen 静默失败
+4. dlopen 探针拿到确切错误：`cannot locate symbol "__aeabi_d2lz" referenced by libcuda.so`
+5. 悖论：dlsym 能找到符号（进程里有），但 libcuda 的重定位找不到（linker namespace 隔离 —— bionic 只搜依赖闭包+全局组）
+6. 修复 A：libaeabi_shim.so 导出整套 __aeabi_* 软浮点助手（44 个符号），patchelf 加进 libcuda 的 DT_NEEDED → 错误前进到 NvPHSSetThrottle
+7. 修复 B：对比发现我们的 libcuda(8.4MB) 与生态不配套；mocha cm-14.1-newEGL 和 Jetson 7.1 的 libcuda（12MB）md5 相同且不引用 NvPHSSetThrottle → 换入
+8. 全通：60 样本 → 61 帧
+
+### 生效配置（已固化进 mocha.mk）
+```
+debug.stagefright.swcodec=true   ← 触发 MediaCodecList 排序（我们改的硬件优先）→ OMX.Nvidia 被默认选中
+ccodec=2 保留（保护软编 screenrecord 回退）
+```
+注意：swcodec 属性进镜像需要最终构建（已启动）+ 刷入。
+
+### 关键工具
+- `mctest`（/vendor/bin/mctest）：AMediaExtractor 解封装真实 mp4 → 硬件解码 → 数帧。回归测试用。
+- 运行方法：`su -c '/vendor/bin/mctest'`（需要 swcodec=true 时设一下属性）
+
+### MX Player 依然用它的内置 FFmpeg（App 层选择，与系统无关）
+系统级硬件解码对所有走框架路径的 App 生效（Glimpse 已验证）。
+MX Player 里可在 设置→解码器→选硬件解码器 切换。
+
+### 本会话全部已推送提交
+- 设备树 d6e53d7（shim + mctest）、9bdc0cd（media 组）、727ee88/24e17ae/5e7680e/fccd7f6/18fd6ae/450f486（诊断历程）
+- vendor a84a872（libcuda 配套版）、0bae1bc（固件）
+- frameworks/av 95bf3fc（硬件优先排序，已提交）+ 未提交的容错补丁仍在工作树

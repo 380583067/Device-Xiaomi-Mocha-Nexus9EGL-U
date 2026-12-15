@@ -476,8 +476,24 @@ PRODUCT_PROPERTY_OVERRIDES += \
     debug.stagefright.c2-poolmask=0xF0000 \
     debug.stagefright.ccodec=2 \
     debug.stagefright.omx_default_rank=768 \
-    debug.stagefright.omx_default_rank.sw-other=100
+    debug.stagefright.omx_default_rank.sw-other=100 \
+    debug.stagefright.swcodec=true
 
+# [mocha 2026-12-15] swcodec=true makes MediaCodecList sort its candidates,
+# and the sort (patched in frameworks/av) puts hardware codecs first - which is
+# now right for this device, because the NVIDIA hardware decoders work:
+#
+#   decoder: OMX.Nvidia.h264.decode
+#   fed 60 samples, decoded 61 frames (mctest, end to end through the file)
+#   and the codec service holds /dev/nvhost-vic open while it runs.
+#
+# Without it no sort happens at all, the list keeps its build order, and
+# c2.android wins every video decode - software, at four Cortex-A15s doing the
+# work the VIC was built for. The software codecs stay listed (they are only
+# ordered after the hardware ones), so a stream nothing hardware can take still
+# plays, and an encoder the OMX side cannot initialise falls through to
+# c2.android.avc.encoder as before.
+#
 # [mocha 2026-11-21] 4 = every component keeps its normal rank, so OMX (0x100)
 # outranks Codec2 software (0x200) and OMX is tried first - which is what the
 # device is meant to ship with: OMX first, Codec2 second, and both always
