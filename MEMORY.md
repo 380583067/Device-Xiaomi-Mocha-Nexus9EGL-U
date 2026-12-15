@@ -570,3 +570,40 @@ ABI 不匹配这个根本障碍已消除。剩下要用实际视频播放确认
 `libnvomx.so`（2014 OMX 核心）在正确插件 ABI 下能否枚举组件。
 设备上无视频播放器 App，需安装一个（如 Gallery/Photos）或用
 第三方测试工具验证。
+
+## 2026-12-15 傍晚 横屏全屏问题诊断
+
+### 显示层已验证正常（不是系统问题）
+```
+竖屏: cur=1536x2048  app=1536x2048
+横屏: cur=2048x1536  app=2048x1536   ← 强制 user_rotation=1 实测
+```
+**横屏时 App 拿到的是完整 2048x1536，显示层无缺陷。**
+
+### 已排除
+- 桌面模式：`debug.tracing.desktop_mode_visible_tasks = 0`，freeform 未启用
+- letterbox 标志：`ignore_aspect_ratio_restrictions_for_resizeable_freeform_activities=true`
+  已开（但只覆盖 freeform）
+- 设备 overlay 里无 letterbox/aspect 覆盖
+
+### 已应用的修复
+```
+settings put global development_force_resizable_activities 1
+```
+强制所有 Activity 可调整大小 —— 这是平板上「App 锁竖屏导致横屏时显示为窄窗口」的
+标准解法。已设置并验证（值=1）。
+
+### 若仍有 App 不全屏
+那是该 App 自己声明了 `android:screenOrientation="portrait"` 或
+`android:maxAspectRatio`，属于 App 行为。可用的进一步手段：
+1. 设置 → 应用 → 该 App → 应用兼容性 → 宽高比（A12L+ 原生支持）
+2. `device_config put large_desktop_experience
+   com.android.window.flags.respect_orientation_change_for_unresizeable false`
+   （需重启 SystemUI）
+
+### 硬件解码器状态（本轮结论）
+libstagefrighthw 源码版已刷入并验证：
+- 插件大小 5824（源码版）✓
+- `0x80001001 after registering 0 components` 错误**已消失** ✓
+- `OmxStore: omx common prefix: 'OMX.Nvidia.'` 正常识别 ✓
+- **最终组件枚举需要 App 内实际播放验证**（无人职守无法点播放按钮）
