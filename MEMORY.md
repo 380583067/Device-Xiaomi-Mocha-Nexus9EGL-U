@@ -709,3 +709,47 @@ AVP 镜像在驱动 probe 时加载，所以放文件后**必须重启**。
 确认播放时真的用 OMX.Nvidia 而非 c2.android（需在 MX Player 里选 HW 解码器）。
 另外注意：`nvavp_vid_ucode.bin` 是否被 AVP 接受还需验证 —— 若 h264 仍不工作，
 可能要试 `nvavp_vid_ucode_alt.bin`。
+
+## 2026-12-15 夜 固件固化 + 硬解最后一层障碍定位
+
+### 已完成：固件永久进入系统镜像
+```
+构建 16:35 完成 → 刷入 → boot=1 → 电量 92%
+/system/etc/firmware/nvavp_*.bin = 9 个 ✓（之前是手动推的，现在在镜像里）
+I OMXStore: makeComponentInstance(OMX.Nvidia.h264.decode) ✓ 依旧正常
+[1.334] nvavp nvavp: allocated IOVA at 8ff00000 for AVP os ✓
+```
+
+### 最后一层障碍：Android 16 没有 OMX→Codec2 桥接
+实测播放仍用软件：
+```
+D CCodec : allocate(c2.android.avc.decoder)
+AVP 设备 fd 数 = 0（从未被打开）
+```
+
+查 codec 服务：
+```
+android.hardware.media.c2.IComponentStore/software   ← 只有软件仓
+（没有 omx 的 C2 store）
+```
+
+**结论**：A16 的 app 系 MediaCodec 只走 **Codec2**。OMX 组件虽然在
+OmxStore 层能实例化（那是框架自己验证用的），但**没有注册成 C2 store**，
+所以 app 根本看不到、用不上。
+
+### 三层障碍全景（已全部查清）
+| 层 | 问题 | 状态 |
+|---|---|---|
+| 1 | libstagefrighthw 是 2014 ABI | ✅ 已修（源码构建） |
+| 2 | nvavp 固件缺失 → OMX_Init 失败 | ✅ 已修（补 9 个固件，进镜像） |
+| 3 | A16 无 OMX→C2 桥接，app 用不到 OMX | ❌ 需改框架（大工程） |
+
+第 3 层要动 `frameworks/av` 的 codec2 服务配置，让 OMX 组件注册成
+C2 store，风险与工作量都很大。
+
+### 关于 libstageftight.patch（用户提供）
+只改 `SoftwareRenderer.cpp`（软解渲染的 YUV 转换），与硬解无关。
+17/18 hunk 可应用，失败的是空行。**如果软解播放有色彩/性能问题可以打**。
+
+### 当前设备状态（最优）
+boot=1，电量 92%，0 崩溃，硬解不可用（框架层限制），软解正常播放。
