@@ -1089,3 +1089,53 @@ E ACodec: forcing the release of codec
 
 ### 工具
 `mctest` 已加入 PRODUCT_PACKAGES，可随时推 `/data/local/tmp/mctest` 测试。
+
+## 2026-12-15 深夜 T 仓库配置对比 + 当前结论
+
+### T 仓库（Device-Xiaomi-Mocha-Nexus9EGL-T, lineage-t）的 codec 配置
+```makefile
+# OMX(SOFTWARE)
+PRODUCT_PROPERTY_OVERRIDES += \
+    debug.stagefright.c2-poolmask=0x80000 \
+    debug.stagefright.ccodec=0
+```
+注释写的是 **"OMX(SOFTWARE)"** —— 说明 T（Android 13）用 ccodec=0 是为了用
+**OMX 软件解码器**（OMX.google.*，A13 还在），不是硬件解码。
+
+我们的 mocha.mk 是 `ccodec=2` + `poolmask=0xF0000`（A15 移除了 OMX 软件组件，
+所以必须保留 Codec2 软件解码器）。
+
+**实测：在 A16 上设 ccodec=0 + 重启 media.codec，mctest 仍返回
+c2.android.avc.decoder** —— 说明 A16 的 c2.android 不经过 ccodec 属性控制
+（来自 swcodec APEX 的独立 store）。T 的经验不能直接套用。
+
+### 硬解当前状态（本会话最终）
+**能选中了**（`swcodec=true` + 硬件优先排序）：
+```
+I MediaCodec: [OMX.Nvidia.h264.decode] setting surface generation to ...
+E OMXNodeInstance: getParameter(0x6f600011 = OMX_IndexParamProducerUsageBits) ERROR
+E OMXNodeInstance: getConfig(ConfigAndroidVendorExtension) ERROR
+E ACodec: [OMX.Nvidia.h264.decode] ERROR(0x80001000)
+→ 回退 c2.android.avc.decoder
+```
+`OMX_IndexParamPortDefinition` 诊断**未触发** → 该调用成功，之前的假设被推翻。
+
+### 最后卡点：2014 OMX blob 与 A16 ACodec 的扩展参数/缓冲 ABI
+`ACodec.cpp` 里之前会话已加了两个针对 OMX.Nvidia 的容错（未提交）：
+1. `setPortMode(kPortModeDynamicANWBuffer)` 失败时回退 legacy buffer-header 模式
+2. Profile/Level 查询失败时填入固定表（否则框架认为"不支持任何 profile"）
+
+**这些改动还没进过任何构建！** 下次构建包含它们，可能就突破最后一步。
+
+### 下一步（明确）
+1. 构建包含 ACodec.cpp 那两个容错的镜像
+2. 设 `swcodec=true` 让 OMX 优先
+3. 播放 → 看是否还报 0x80001000
+4. 若仍失败，在 ACodec 的 allocateBuffers/OMX_Start 处加日志定位
+
+### 本会话累计修复的真实 bug
+1. `libstagefrighthw` 源码构建（VNDK ABI）
+2. nvavp 固件 9 个补齐（清单引用但文件缺失）
+3. **OMX 服务缺 media 组**（打不开 /dev/tegra_avpchannel）← 最关键
+4. `MediaCodecList` 硬件优先排序
+5. `mctest` 诊断工具（vendor native）
