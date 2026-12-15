@@ -667,3 +667,45 @@ I CCodec : Created component [c2.android.avc.decoder] for [c2.android.avc.decode
 硬件解码：**不可用，且确认无解**（软件解码 c2.android.* 正常工作，视频能播）
 Vulkan：**不可用**（343 无实现 / 361 被 A16 拒 / 495 是 X1 的）
 流畅度：60fps，合成效率 0.99+
+
+## 2026-12-15 夜 🔑🔑 硬件解码真正根因找到并修复！
+
+### 根因：AVP 固件缺失（不是库版本、不是插件 ABI）
+```
+内核启动时: "nvavp nvavp: allocated IOVA at 8ff00000 for AVP os"
+            → 向 firmware_class 请求该地址对应的镜像
+但: mocha-vendor-blobs.mk 里列了 8 个 nvavp_*.bin，
+    源目录 proprietary/etc/firmware/ 里却一个都没有！
+    （只有 bq27520/lp5521/marvel 的固件）
+    → 没有任何固件被安装 → libnvavp 无镜像可加载
+    → OMX_Init 返回 0x80001001 InsufficientResources
+    → 插件注册 0 组件 → 所有视频回退 c2.android.avc.decoder
+```
+
+### 修复
+1. 从 `NVIDIA-K1/7.1/proprietary_vendor_nvidia_jetsontk1`（同款 Tegra K1）
+   复制 9 个 nvavp 固件到 `vendor/xiaomi/mocha/proprietary/etc/firmware/`
+2. 补上清单里漏掉的 `nvavp_vid_ucode.bin`（**主视频微码**）
+
+### 实测效果（决定性）
+**修复前**：`node [OMX.Nvidia.h264.decode] not found in IOmx`
+**修复后**（重启加载固件）：
+```
+I OMXStore: makeComponentInstance(OMX.Nvidia.mp3.decoder) in ... process
+I OMXStore: makeComponentInstance(OMX.Nvidia.h264.decode) in ... process
+I OMXStore: makeComponentInstance(OMX.Nvidia.h264.decode.secure) in ... process
+I OMXStore: makeComponentInstance(OMX.Nvidia.h265.decode) in ... process
+I OMXStore: makeComponentInstance(OMX.Nvidia.mpeg2v.decode) in ... process
+I OMXStore: makeComponentInstance(OMX.Nvidia.mp4.decode) in ... process
+```
+**组件从"不存在"变成"真实实例化"** —— 这是硬件解码的核心突破。
+
+### 关键：必须重启才生效
+AVP 镜像在驱动 probe 时加载，所以放文件后**必须重启**。
+
+### 提交：vendor `0bae1bc`（已推送）
+
+### 下一轮
+确认播放时真的用 OMX.Nvidia 而非 c2.android（需在 MX Player 里选 HW 解码器）。
+另外注意：`nvavp_vid_ucode.bin` 是否被 AVP 接受还需验证 —— 若 h264 仍不工作，
+可能要试 `nvavp_vid_ucode_alt.bin`。
