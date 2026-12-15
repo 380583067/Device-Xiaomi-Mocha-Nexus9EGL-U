@@ -753,3 +753,44 @@ C2 store，风险与工作量都很大。
 
 ### 当前设备状态（最优）
 boot=1，电量 92%，0 崩溃，硬解不可用（框架层限制），软解正常播放。
+
+## 2026-12-15 夜 第3层"OMX→C2 桥接"可行性评估 —— 结论：不需要改框架
+
+### 关键发现：A16 的 MediaCodecList 始终加载 OMX
+```cpp
+// frameworks/av/media/libstagefright/MediaCodecList.cpp:100
+std::vector<MediaCodecListBuilderBase *> GetBuilders() {
+    sp<PersistentSurface> surfaceTest = CCodec::CreateInputSurface();
+    if (surfaceTest == nullptr) {
+        ALOGD("Allowing all OMX codecs");
+        builders.push_back(&sOmxInfoBuilder);              // OMX 加入
+    } else {
+        ALOGD("Allowing only non-surface-encoder OMX codecs");
+        builders.push_back(&sOmxNoSurfaceEncoderInfoBuilder);
+    }
+    builders.push_back(GetCodec2InfoBuilder());            // C2 也加入
+}
+```
+**两个 builder 都会被加入** —— OMX 组件一直在 app 可见列表里，
+只是排序为 order 3（最低优先级），所以 c2.android 先被选中。
+
+### 之前"只有 /software store"的误判
+`android.hardware.media.c2.IComponentStore/software` 只是 **C2 侧的 store**，
+OMX 走的是独立的 `android.hardware.media.omx@1.0::IOmx` HIDL 服务
+（我们已确认它在运行并实例化组件）。两条路径并行，不需要桥接。
+
+### 修正后的结论
+| 原判断 | 修正后 |
+|---|---|
+| 需要改 frameworks/av 加 OMX→C2 桥接 | ❌ **不需要** —— OMX 本来就支持 |
+| App 看不到 OMX 组件 | ❌ 能看到，只是优先级低 |
+
+**真正要做的**：让播放器显式选 OMX 解码器（MX Player 的 HW 模式），
+而不是默认的 MediaCodec 自动排序。
+
+### 待验证
+MX Player 的 shared_prefs 没读到（可能存别处或需要 root 权限）。
+下一次可在 MX Player UI 里：设置 → 解码器 → 选「HW 解码器」（非 HW+）。
+
+若显式选 OMX 后仍失败，则会看到 OMX 组件 open/configure 阶段的错误，
+那才是真正需要深挖的地方。
