@@ -1238,3 +1238,53 @@ MX Player 里可在 设置→解码器→选硬件解码器 切换。
 - 设备树 d6e53d7（shim + mctest）、9bdc0cd（media 组）、727ee88/24e17ae/5e7680e/fccd7f6/18fd6ae/450f486（诊断历程）
 - vendor a84a872（libcuda 配套版）、0bae1bc（固件）
 - frameworks/av 95bf3fc（硬件优先排序，已提交）+ 未提交的容错补丁仍在工作树
+
+## 2026-12-16 凌晨 系统体检（SELinux/流畅度/内存/温控/cache日志）
+
+### SELinux
+- **修复**：移除 HWC2 源码里 26 处 `/data/misc/hwc_*.txt` 诊断写点（10 个文件）
+  —— 这是之前撑爆 /data 的元凶 + 每帧开文件的浪费 + 全部 SELinux 噪音来源
+- **效果**：hwc 相关拒绝 **101 → 0**（实测 dmesg），总拒绝 101 → 18
+- 剩余 18 条全部无害：boot 脚本写 governor（4）、composer 写背光 sysfs（2，
+  permissive 下正常）、rm 我自己的计数文件（2）、mediaprovider 残留（1）、其余一次性
+- **可选后续**：给 composer 加 sysfs_brightness allow 规则（纯净化，permissive 下不必要）
+- 提交 `5a75059`
+
+### 温控 ✓ 全部正常
+```
+CPU 32°C / GPU 24.5°C / MEM 27.5°C / PLL 32°C / 主板 19°C / 电池 18°C
+```
+
+### 内存 ✓ 健康
+```
+MemAvailable 674MB / 交换抖动 0（10秒采样 pswpin/pswpout 零增长）
+运行时分配失败 0
+```
+
+### cache/boot_log.txt（3.6MB, 30901 行）错误分析
+| 错误 | 次数 | 判定 |
+|---|---|---|
+| statx failed errno=38（字体）| 556 | **内核 3.10 无 statx**（Linux 4.11 才加入）。框架已回退到 stat，字体正常。无性能影响，无法低代价修复 |
+| ErrorToDropBox | 395 | boot 期 system_server 在服务注册前使用它（ServiceNotFound 竞态），一次性 |
+| Failed to allocate | 31 | 仅 boot 期，运行时 0（实测确认），有回退 |
+| CannotOpen/failed for | ~150 | 同 statx 系列 |
+
+### charger_dbg.txt
+充电模式诊断（2000-01-01 是 RTC 同步前的时间戳）—— toolbox 探测 + healthd 电池读数
+（l=93 v=4159 t=21.1 全正常）+ KernelSU 音量键检测 —— 全部良性，无需修复。
+
+### 流畅度（清理 MX Player 后台后）
+```
+50th = 15ms（满 60fps）  90th = 30ms  99th = 89ms  Janky = 7.64%
+```
+
+### 硬件解码（本次刷入后回归验证）
+```
+decoder: OMX.Nvidia.h264.decode
+fed 60 samples, decoded 61 frames ✓ 依然完整工作
+```
+
+### 本次刷入的镜像包含
+1. 26 处诊断写点清除（SELinux 修复）
+2. 之前全部硬解修复 + swcodec=true 固化
+3. 合成效率 1，崩溃 0，电量 80% 全程稳定
