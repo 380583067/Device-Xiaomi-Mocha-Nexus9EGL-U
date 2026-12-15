@@ -354,3 +354,44 @@ Missed Vsync   4   -> 0
 ### 两者共同点
 **都是 NvRm/nvhost 代际不匹配的表现**，与 `gk20a_nonstall` 不触发同源。
 在不替换整套驱动的前提下无法修复。
+
+## 2026-12-15 下午 老分支驱动验证结果（结论：都不可用）
+
+### Vulkan：三个版本的壳全部失败
+
+| 来源 | 大小 | dlopen 目标 | 结果 |
+|---|---|---|---|
+| 本机 stock | 11500 B | libvkcore.so (361.00) | vkCreateInstance 失败 |
+| 380583067/vendor_xiaomi_mocha-nexus9EGL @ q | 18200 B | libglcore.so (343.00) | 失败 |
+| Dargons10/...@ oreo | 18200 B | libglcore.so | **与 q 分支 md5 完全相同** |
+| 380583067/proprietary_vendor_nvidia @ cm-14.1 (shield) | 18272 B | libglcore.so (343.00) | 失败 |
+
+**共同机理**：这些 18KB 的壳都要**自己建 EGL 上下文**
+（未定义符号含 eglGetDisplay/eglInitialize/eglCreateContext/eglMakeCurrent），
+然后 dlopen `libglcore.so` 用 dlsym 找 Vulkan 入口。
+
+**但实测 `libglcore.so`（343.00，20MB）里根本没有 vkCreateInstance 导出**
+（`strings | grep -c '^vkCreateInstance$'` = 0），q 分支的 glcore 也一样。
+
+→ **343 驱动代际里不存在 Vulkan 实现**，这些壳是无实现的占位符。
+→ Vulkan 在 K1 + 343 驱动上不可用，**换任何老分支都没用**。
+→ 唯一可能是整套升到 361（会替换当前工作正常的 GLES 栈，高风险）。
+
+### 硬件解码器：根因是 OMX 插件注册 0 个组件
+
+```
+E OMXStore: OMX plugin failed w/ error 0x80001001 after registering 0 components
+E vndksupport: Could not load libstagefright_softomx_plugin.so from default namespace
+```
+
+`0x80001001` = `OMX_ErrorInsufficientResources`
+
+替换老分支的 libnvavp/libnvomx/libnvomxilclient（18072/226328/54372）后
+**结果完全相同**，已恢复原库（9464/226000/67092）。
+
+→ 不是库版本问题，是 OMX 插件（libstagefrighthw.so）初始化时
+   拿不到资源（AVP/nvavp 相关），与 NvRm 代际同源。
+
+### 最终结论
+**Vulkan 与硬件解码器在当前 343 驱动栈下都无法修复**，
+换老分支驱动无效（已验证三个仓库四个版本）。保持现状（软件解码）是正确选择。
