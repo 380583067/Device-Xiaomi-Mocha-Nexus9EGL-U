@@ -313,3 +313,44 @@ Missed Vsync   4   -> 0
 不是这个中断缺失导致的。
 
 **所以此项无需修复** —— 从待修清单移除。
+
+## 2026-12-15 中午 Vulkan / 硬件解码器诊断结论
+
+### Vulkan：确认有问题，根因是驱动版本不匹配
+
+```
+/vendor/lib/vulkan.tegra.so   11 KB   ← 只是壳，dlopen 目标见下
+/vendor/lib/libvkcore.so      11.5 MB ← 真实实现
+```
+- `strings vulkan.tegra.so` 里有 `libvkcore.so`、`NVIDIA Vulkan Driver`
+- **`libvkcore.so` 内的版本字符串 = NVIDIA 361.00**
+- **我们的 EGL/GLES = 343.00**（`dumpsys SurfaceFlinger` 的 GLES 行确认）
+- 依赖只有 libphs.so，已满足；ELF 为 ARM32 正确架构
+
+**失败表现**：composer 里 `vkEnumerateInstanceExtensionProperties` 枚举到
+**0 个扩展**（日志里一条 `Instance ext:` 都没有），随后 `vkCreateInstance` 失败。
+
+**结论**：343 的 EGL 壳 + 361 的 Vulkan 核心 = 接口错配。
+**要修必须换成版本匹配的一整套 361 驱动**（EGL/GLES/Vulkan 全换），
+而这会替换掉当前支撑 60fps UI 的 343 GLES 栈 —— **高风险，不建议动**。
+
+### 硬件解码器：确认有问题，但是另一类原因
+
+已确认全部就绪：
+```
+配置:  /vendor/etc/media_codecs.xml 有 OMX.Nvidia.h264/h263/mp4 ✓
+库:    media.codec 进程已加载 libnvomx.so / libnvavp.so
+       /libstagefrighthw.so /libnvrm.so ✓
+节点:  /dev/tegra_avpchannel = video_device, media 组 0660 ✓
+```
+
+**失败点**：OMX 组件 `setParameter(ParamPortDefinition)` 返回
+`Unsupported` → `0x80001000`，组件无法初始化。
+
+**结论**：2014 年的 OMX 组件的参数结构与 A16 stagefright 的期望不匹配
+（与 VIC/Vulkan 同源的 NvRm 代际问题）。播放器因此回退到 `c2.android.*`
+软件解码 —— 能用，但不是硬件解码。
+
+### 两者共同点
+**都是 NvRm/nvhost 代际不匹配的表现**，与 `gk20a_nonstall` 不触发同源。
+在不替换整套驱动的前提下无法修复。
