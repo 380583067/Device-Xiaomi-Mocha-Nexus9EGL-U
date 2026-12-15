@@ -281,3 +281,35 @@ Missed Vsync   4   -> 0
 
 `gk20a_nonstall` 中断仍 0 次 → 少量帧（约 5%）应用 GPU fence 会 5 秒超时，
 表现为偶发卡顿。与 VIC 崩溃/Vulkan 失败同源（NvRm 代际）。
+
+## 2026-12-15 上午 gk20a_nonstall 调查结论
+
+**现象**：`gk20a_nonstall` 中断计数恒为 0（`gk20a_stall` 正常 13/s）。
+
+**已排除的方向**：
+1. IRQ 注册 —— `devm_request_threaded_irq` 正确，IRQ 190 在
+   `/proc/interrupts` 里存在 ✓
+2. 使能路径 —— `gk20a_pm_finalize_poweron()` 里
+   `enable_irq(g->irq_nonstall)` + `mc_intr_mask_1` + `mc_intr_en_1`
+   都存在，且 ELPG 转换 3 万+ 次证明该函数在跑 ✓
+3. MC 寄存器值 —— `mc_intr_en_1_inta_hardware_f()` = 0x1 正确 ✓
+4. FIFO 侧使能 —— `fifo_intr_en_1_r() = 0x80000000`
+   **与参考内核 SmokeR24.1 完全一致** ✓
+5. dmesg 无 IRQ 告警（无 unbalanced enable / 无 Disabling IRQ）✓
+
+**结论：这是本板（Tegra K1 mocha）硬件层面的现象**，非驱动配置错误。
+第二路 GPU 中断可能未在本 SoC/板级接线，或 MC 路由不同。
+
+**且已无可见影响**（实测）：
+```
+空闲滑动:  50th 15ms, 99th 34ms, Janky 4.6%, Missed Vsync 0
+重负载:    50th 34ms, 99th 69ms, Janky 10.9%   (应用切换+快速滑动)
+           ← 任何场景都不再出现 4950ms
+```
+
+**原因**：GPU fence 的信号走 host1x syncpoint 路径（`host_syncpt` 中断，
+实测 4.4/s 正常工作），**不依赖 gk20a_nonstall**。之前观察到的 4950ms 超时
+是 DC flip fence off-by-one（已修 `19108ea8`）+ GPU 低频/内存压力共同造成的，
+不是这个中断缺失导致的。
+
+**所以此项无需修复** —— 从待修清单移除。
