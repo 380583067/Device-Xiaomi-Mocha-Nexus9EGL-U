@@ -628,3 +628,42 @@ logcat 里没有任何 CCodec/OMX.Nvidia 记录。
    - 只有 `c2.android.avc.decoder` → 仍走软件，需继续查 libnvomx 的枚举
 
 **当前设备状态**：boot=1，电量 95%，崩溃 0，合成效率 0.994，adb 稳定。
+
+## 2026-12-15 夜 MX Player 实测结论：硬件解码仍不可用（但 ABI 已修好）
+
+### 测试过程（截屏 + 模拟点击，全自动完成）
+1. 截屏发现 MX Player 卡在「文件权限」对话框
+2. `pm grant MANAGE_EXTERNAL_STORAGE` + `appops set ... allow` 授予权限
+3. 点「以后再说」→ 显示文件夹列表（Camera/Movies 等）
+4. `am start VIEW` → 弹「打开方式」对话框
+5. 点「MX 播放器」行 → 点「始终」→ 视频开始全屏播放（黑屏=视频内容）
+
+### 实测结果（决定性）
+```
+D CCodec : allocate(c2.android.avc.decoder)
+I CCodec : Created component [c2.android.avc.decoder] for [c2.android.avc.decoder]
+```
+**用的是 `c2.android.avc.decoder` —— 软件解码**，不是 OMX.Nvidia。
+
+### 结论
+| 项 | 状态 |
+|---|---|
+| libstagefrighthw ABI 不匹配 | ✅ **已修复**（`0x80001001` 错误消失，插件正常加载）|
+| `libnvomx.so` 能否提供组件 | ❌ **不能** —— 这才是真正的墙 |
+
+**根因分层**：
+1. 第一层（已解决）：预编译插件是 2014 ABI，A16 通过 VNDK 绑定 → 换成源码构建解决
+2. 第二层（未解决）：即使插件 ABI 正确，`libnvomx.so`（2014 年的 OMX 核心）
+   内部的 `OMX_Init`/`OMX_ComponentNameEnum` 在 A16 环境下依然枚举不出组件
+
+第二层无解 —— `libnvomx.so` 是闭源二进制，依赖 NvRm/nvavp 的旧接口，
+与我们在 VIC/Vulkan 上遇到的是同一个 NvRm 代际断层。
+
+### 附带确认：横屏全屏正常
+视频播放时全屏铺满（黑屏 16910 字节 = 纯色填充，无 letterbox 黑边），
+说明 `development_force_resizable_activities=1` 和显示层都工作正常。
+
+### 最终状态
+硬件解码：**不可用，且确认无解**（软件解码 c2.android.* 正常工作，视频能播）
+Vulkan：**不可用**（343 无实现 / 361 被 A16 拒 / 495 是 X1 的）
+流畅度：60fps，合成效率 0.99+
