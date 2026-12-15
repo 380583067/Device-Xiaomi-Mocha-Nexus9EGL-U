@@ -931,3 +931,52 @@ MX Player（闭源）不使用 `MediaCodecList::findMatchingCodecs`（我改的�
 ### 当前状态
 boot=1，电量 88%，软解正常。诊断代码在树里（未提交）。
 设备上已装 3 轮诊断构建，`rolename=[...]` 日志确认组件齐全。
+
+## 2026-12-15 深夜 🔴 硬解最终结论：内核驱动不存在，不可能实现
+
+### 决定性证据链
+```
+D OmxInfoBuilder: mocha omx: role type=video/avc nodes=[OMX.Nvidia.h264.decode,...]  ← 组件在列表里
+但: /dev/nvhost-msdec 不存在（/dev 下只有 nvhost-gpu/ctrl/isp/vic 等）
+内核树: drivers/video/tegra/host/ 下有 t124 host1x vi tsec flcn isp vic03 msenc
+        ❌ 完全没有 msdec（硬件解码器驱动）
+参考内核 SmokeR24.1: 同样没有 msdec
+```
+
+**`msdec`（multi-standard decoder）内核驱动在任何一个可用内核里都不存在。**
+
+### 完整因果链（最终版）
+```
+1. 内核没有 msdec 驱动 → 不创建 /dev/nvhost-msdec
+2. libnvomx 打开硬件解码器 → 找不到设备 → 失败
+3. OMX 组件 setParameter(PortDefinition) → InsufficientResources (0x80001000)
+4. 框架回退 c2.android（软解）
+```
+
+### mocha.mk 里早就记录了这一点（2026-11-21）
+```
+# The NVIDIA OMX decoders ... cannot initialise on this kernel
+# (no /dev/nvhost-msdec, and the 2014 blob predates the Android 14
+#  ACodec buffer ABI)
+# ... at their default 0x100 they would win the race and leave the
+# SurfaceView black with CodecException 0x80001000
+```
+所以代码里**故意**把它们排到最后（rank 0x300 / ccodec=2）——
+这是正确的防护，不是 bug。
+
+### 本轮真正修复的三个真实 bug（有独立价值）
+1. ✅ `libstagefrighthw` 从源码构建（ABI 与 VNDK 对齐）
+2. ✅ nvavp 固件补齐 9 个（原本清单引用但文件缺失）
+3. ✅ `MediaCodecList` 软件优先排序改为硬件优先
+
+这三项让 OMX 组件从"注册 0 个"变成"在 MediaCodecList 里完整可见"，
+但**改变不了没有内核驱动这个事实**。
+
+### 要实现硬解必须做的事（工作量大、风险高）
+移植 `drivers/video/tegra/host/msdec/` 整个驱动 + DT 节点 +
+tegra_dc/nvmap 相关支持。这是 NVIDIA 2014 私有驱动，参考内核也没有，
+需要从 NVIDIA Jetson TK1 的 L4T 内核源移植。**不建议做。**
+
+### 最终状态
+boot=1，电量 87%，软解正常播放，属性已恢复为设备默认值。
+硬解：**确定不可能（内核层缺失）**
