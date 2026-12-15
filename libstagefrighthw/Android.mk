@@ -22,9 +22,25 @@ LOCAL_SRC_FILES := \
 
 LOCAL_CFLAGS := $(PV_CFLAGS_MINUS_VISIBILITY)
 
+# [mocha 2026-12-15] Built from source, and built for A16.
+#
+# This module was here but was not the one being shipped: the vendor blob list
+# installs the 2014 prebuilt to the same path, and the prebuilt won. That
+# prebuilt was compiled against the plugin interface as it stood at the time,
+# while Android 16's OMXStore binds to it through the VNDK - which is why the
+# plugin loads, reports success, and registers no components.
+#
+# The two include paths that used to be named here no longer exist. The OMX and
+# media-plugin headers moved under frameworks/native/headers/media_plugin, and
+# the plugin interface itself is now part of the VNDK snapshot, whose arm
+# variant is what the linker will bind against at runtime.
 LOCAL_C_INCLUDES:= \
-        frameworks/native/include/media/openmax \
-        frameworks/native/include/media/hardware
+        frameworks/native/headers/media_plugin \
+        frameworks/native/headers/media_plugin/media/openmax \
+        prebuilts/vndk/v34/arm/include/frameworks/native/headers/media_plugin \
+        prebuilts/vndk/v34/arm/include/frameworks/native/headers/media_plugin/media/openmax \
+        system/core/libutils/include \
+        system/logging/liblog/include
 
 LOCAL_SHARED_LIBRARIES := \
         liblog \
@@ -35,6 +51,9 @@ LOCAL_SHARED_LIBRARIES := \
         libui
 
 LOCAL_MODULE := libstagefrighthw
-#LOCAL_VENDOR_MODULE := true
+# Vendor, not system: this is loaded by the media codec service from
+# /vendor/lib, which is where the blob list was putting it.
+LOCAL_VENDOR_MODULE := true
+LOCAL_MULTILIB := 32
 include $(BUILD_SHARED_LIBRARY)
 
