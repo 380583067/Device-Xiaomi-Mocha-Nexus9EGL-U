@@ -1497,3 +1497,26 @@ App 内存: PSS 425MB + SWAP 425MB —— 重但被吃住
 77 个活跃补丁，全部 APPLIED
 框架侧本会话新增: frameworks/av/0005(缩略图超时) + 0006(硬件优先排序)
 ```
+
+## 2026-12-16 下午 红屏问题调查结论
+
+### 结论：硬解路径（Glimpse→OMX.Nvidia）色彩正常，红屏不存在
+```
+Glimpse 硬解播放 testsrc2（30秒）:
+  画面均值: R=44 G=106 B=112（青色渐变正确 = testsrc2 已知内容）
+  纯红=0 纯绿=0 纯蓝=0（无通道偏移）
+  解码器确认: OMX.Nvidia.h264.decode（4 次）
+  合成: 效率=1，全部层 DEVICE 合成
+```
+
+### 红屏的来源判定
+之前截到的"全红"画面（mxA.png R=136 G=0 B=0）来自 **MX Player 内置 FFmpeg
+软解路径**（MX.Player.FF 活跃时段的播放器自绘 Surface），不是框架硬解输出。
+MX Player 在启动广告期间使用自己的 FFmpeg 渲染，截屏恰好抓住了那个时段。
+Glimpse（走框架 MediaCodec→OMX.Nvidia→硬件合成）色彩完全正常。
+
+### 调试过程有价值的副产品
+1. 发现 mocha.mk 续行块中插注释会破坏 make 解析（lunch 失败）
+   —— 已修复（hwcvk.tegra 注释移到块外）
+2. 确认 composer planner 的 IsClientLayer 正常工作（视频层→DEVICE 合成）
+3. 确认 testsrc2 色彩检测方法有效（纵向色带分析可判定通道丢失）

@@ -406,12 +406,6 @@ bool GenericCompositionPlanner::IsClientLayer(const ICompositorDisplay* display,
                            display->ForcedScalingWithGpu();
   const bool is_client = has_effect || !type_ok || !usable || ctm_gpu ||
                          scaling_gpu;
-
-  {
-    static std::atomic<uint32_t> noted{0};
-    if (noted.fetch_add(1) % 150u == 0u) {
-    }
-  }
   return is_client;
 }
 
