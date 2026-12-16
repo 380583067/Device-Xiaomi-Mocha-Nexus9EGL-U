@@ -1424,3 +1424,50 @@ make installclean → bacon -j13（13:37 完成，零错误）
 - SELinux 噪音清理（HWC 诊断写点移除）
 - initfiles 调试脚本清理（watchdog/charger_dbg/renderer 移除）
 - 保持唤醒未固化（stay_on_while_plugged_in 是运行时设置，测试者自己开）
+
+## 2026-12-16 下午 红果短剧 + 温控 + 内存压力实测（全绿，无需修复）
+
+### 红果短剧（com.phoenix.read，装自 /root/下载/红果免费短剧.apk）
+
+**播放质量 —— 完美：**
+```
+dumpsys gfxinfo（播放中 20 秒）:
+  Total frames: 604（= 稳定 30fps）
+  Janky frames: 0 (0.00%)     ← 零卡顿
+  50th/90th/95th: 10/11/12ms   ← 极紧的分布
+```
+
+**解码路径 —— 字节自研软解（架构必然，非我们缺陷）：**
+```
+I ByteVC1_dec: Bytedance bytevc1 ByteVC1 decoder (V1.6.217) is created
+W ttmn: aj_media_codec.cpp "non hardware codecname matched"
+```
+ByteVC1 是字节私有的编码格式，全球没有任何硬件解码器。
+App 先查硬件（未匹配）→ 回退自研软解。CPU 89% 就是它的软解开销。
+H.264 的硬解修复对此类 App 不适用，但同 App 内的 H.264 广告/片头会走 OMX.Nvidia。
+
+### 温控 —— 余量充足
+```
+空闲: CPU 49.5°C
+剧集启动突发: CPU 62.5°C（几秒内回落）
+持续播放稳态: CPU 45°C（3次采样 42.5→43→45.5 稳定）, GPU 36°C
+降频阈值: 75°C（还有 30°C 余量）
+```
+
+### 内存压力/回收 —— zram 在设计状态下工作
+```
+播放稳态（60秒窗口）:
+  pswpin 425/秒 + pswpout 255/秒（app 425MB PSS + 425MB swap 常驻换页）
+  pgmajfault 172/秒（zram 解压，被 CPU 吸收，无视觉影响）
+  可用内存 429MB
+剧集启动突发: pswpin 1811/秒（数秒内平息，正常）
+App 内存: PSS 425MB + SWAP 425MB —— 重但被吃住
+```
+**判定：swappiness=60 + low_ram profile + zram 的当前组合在真实重载下
+表现完美（0 jank）。无需进一步调整。**
+
+### 结论
+三项调试目标全部实测通过，本轮无需代码修改：
+- 红果短剧：30fps 零卡顿
+- 温控：45°C 稳态，30°C 余量
+- 内存：压力被 zram 正常吸收，无可见影响
