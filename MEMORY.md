@@ -1471,3 +1471,29 @@ App 内存: PSS 425MB + SWAP 425MB —— 重但被吃住
 - 红果短剧：30fps 零卡顿
 - 温控：45°C 稳态，30°C 余量
 - 内存：压力被 zram 正常吸收，无可见影响
+
+## 2026-12-16 下午 补丁体系整理（用户指令）
+
+### 完成的操作
+1. **frameworks/av 源码树三个缺口处理**：
+   - OmxInfoBuilder.cpp 的 role 诊断 = 调试残留 → **已回退到基线**（不补丁）
+   - FrameDecoder.cpp 缩略图超时 2s→10s = 真修复 → **新补丁 0005**
+   - MediaCodecList.cpp 硬件优先排序（95bf3fc 提交）= 真修复 → **新补丁 0006**
+2. **删除 4 个从未应用的补丁**（系统无它们已验证正常）：
+   build/make/0004（DeviceAsWebcam 裁剪）、Connectivity/0004（clat no-bpf）、
+   NetworkStack/0001（dumpsys revert）、system/security/0001（keystore hackup）
+3. **README 更新**：79 → 77 补丁，记录本轮增删原因
+4. **三脚本验证**：check=77 APPLIED 零缺漏；install dry-run 0/77（全已应用）；
+   uninstall dry-run 71 可逆（6 个在 git 历史需 revert = 设计行为）
+   —— 脚本为自动发现机制（pl_collect），增删补丁无需改脚本
+5. **模块清理**：hwcvk.tegra（composer 的 Vulkan GPU 路径）从 PRODUCT_PACKAGES
+   移除 —— 本机 Vulkan 已证死（343 无实现/361缺EGL/495是X1的），模块只能失败，
+   composer 早已走 "Vulkan did not come up" 的优雅失败路径，移除无功能影响
+6. **覆盖核验结论**：其他仓库（frameworks/native 10文件、bionic 8、
+   hardware/interfaces 1、frameworks/base 2）全部已被现有补丁覆盖 ✓
+
+### 补丁终态
+```
+77 个活跃补丁，全部 APPLIED
+框架侧本会话新增: frameworks/av/0005(缩略图超时) + 0006(硬件优先排序)
+```

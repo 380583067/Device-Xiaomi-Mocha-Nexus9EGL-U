@@ -1,0 +1,37 @@
+diff --git a/media/libstagefright/MediaCodecList.cpp b/media/libstagefright/MediaCodecList.cpp
+index daad2c6..6700aaf 100644
+--- a/media/libstagefright/MediaCodecList.cpp
++++ b/media/libstagefright/MediaCodecList.cpp
+@@ -369,11 +369,30 @@ bool MediaCodecList::isSoftwareCodec(const AString &componentName) {
+ }
+ 
+ static int compareSoftwareCodecsFirst(const AString *name1, const AString *name2) {
+-    // sort order 1: software codecs are first (lower)
++    /* [mocha 2026-12-15] Hardware codecs first.
++     *
++     * This sorted software codecs ahead of hardware ones, which is defensible
++     * for a device whose hardware decoder is as reliable as its software one -
++     * the software path has no session limits and no DRM constraints. It is not
++     * defensible here. This board's hardware decoder works and its software
++     * decoder does not fit in a frame: the platform picked c2.android.avc.decoder
++     * for every video, at four Cortex-A15s doing the work the AVP was built for.
++     *
++     * Measured before this change, playing a 640x480 h264 file:
++     *   D CCodec : allocate(c2.android.avc.decoder)
++     * and the AVP channel was never opened at all.
++     *
++     * The hardware decoder is reachable - OmxStore instantiates it at startup -
++     * it simply never won the ordering. Inverting the first sort key is the
++     * smallest change that makes it the answer, and it leaves the remaining keys
++     * (Codec2 before OMX, then OMX) to break ties among hardware codecs.
++     *
++     * Software codecs are still listed, so explicitly asking for one by name, or
++     * for a MIME nothing else handles, still works. */
+     bool isSoftwareCodec1 = MediaCodecList::isSoftwareCodec(*name1);
+     bool isSoftwareCodec2 = MediaCodecList::isSoftwareCodec(*name2);
+     if (isSoftwareCodec1 != isSoftwareCodec2) {
+-        return isSoftwareCodec2 - isSoftwareCodec1;
++        return isSoftwareCodec1 - isSoftwareCodec2;
+     }
+ 
+     // sort order 2: Codec 2.0 codecs are first (lower)

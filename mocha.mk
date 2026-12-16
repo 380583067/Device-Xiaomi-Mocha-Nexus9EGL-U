@@ -311,7 +311,15 @@ PRODUCT_PACKAGES += \
     android.hardware.graphics.composer@2.4-service \
     hwcomposer.tegra \
     hwcgovernor.tegra \
-    hwcvk.tegra \
+    # [mocha 2026-12-16] hwcvk.tegra is deliberately not shipped. It is the
+    # composer's Vulkan GPU path, and this board has no working Vulkan - the
+    # 343 EGL stack carries no Vulkan implementation, and every driver build
+    # tried (361 vkcore, the q/oreo/shield stubs, the X1-era set) either fails
+    # to load or kills SurfaceFlinger outright. The composer already starts
+    # with the path failing gracefully ("Vulkan did not come up; no GPU
+    # executor") every boot, so the module could only ever ship a library
+    # that fails. Client composition goes through SurfaceFlinger's
+    # RenderEngine, which is what renders it today.
     android.hardware.graphics.mapper@2.0-impl-2.1 \
     android.hardware.renderscript@1.0-impl \
     gralloc.tegra

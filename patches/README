@@ -6,10 +6,21 @@ Android 16 (LineageOS 23.2) port
 
 The series was carried over from 22.2. On 23.2:
 
-  * 79 patches across 27 projects apply cleanly and are the active series.
-    `check.sh` reports all of them APPLIED. This is the configuration that boots
-    all the way to the LineageOS Setup Wizard (sys.boot_completed=1, SystemUI
-    up) on the 3.10 kernel, with the display on the vendor composer.
+  * 77 patches are the active series and `check.sh` reports all of them
+    APPLIED. This is the configuration that boots all the way to the
+    LineageOS Setup Wizard (sys.boot_completed=1, SystemUI up) on the 3.10
+    kernel, with the display on the vendor composer.
+
+  * 2026-12-16: two patches joined the series from the hardware-decode
+    campaign - frameworks/av/0005 (software thumbnail decode gets ten
+    seconds instead of two; a 1080p keyframe on four Cortex-A15s is not a
+    two-second job) and frameworks/av/0006 (MediaCodecList puts hardware
+    codecs first when it sorts, which is what lets the OMX.Nvidia decoders
+    win the races they can run). Four carried-over patches that were never
+    applied to this configuration were dropped (build/make 0004
+    DeviceAsWebcam drop, Connectivity clat no-bpf, NetworkStack dumpsys
+    revert, system/security keystore hackup): the tree is verified working
+    without them and they served no current purpose.
   * 20 patches are parked as `*.patch.pending`. They were written against the
     22.2 sources (mostly the display/RenderEngine series) and need reworking
     against the 23.2 code before they can come back. Verified not redundant:

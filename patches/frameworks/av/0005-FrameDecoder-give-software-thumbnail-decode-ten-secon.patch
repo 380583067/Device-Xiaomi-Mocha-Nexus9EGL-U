@@ -1,0 +1,24 @@
+diff --git a/media/libstagefright/FrameDecoder.cpp b/media/libstagefright/FrameDecoder.cpp
+index 4bcb961..a9d87cf 100644
+--- a/media/libstagefright/FrameDecoder.cpp
++++ b/media/libstagefright/FrameDecoder.cpp
+@@ -51,7 +51,18 @@
+ namespace android {
+ 
+ static const int64_t kBufferTimeOutUs = 10000LL; // 10 msec
+-static const int64_t kAsyncBufferTimeOutUs = 2000000LL; // 2000 msec
++/* [mocha 2026-12-11] Ten seconds instead of two.
++ *
++ * The gallery's video thumbnails came back empty with
++ *   extractInternalUsingBlockModel timed out waiting for
++ *   handleOutputBufferAsync() to complete.
++ * on every clip, and the 2 s budget is the thing that ran out: this SoC has no
++ * video decode engine, so every thumbnail is a software decode - and a 1080p
++ * keyframe on four Cortex-A15s is not a two-second job once the frame has to be
++ * demuxed, decoded and converted before the first output buffer appears. The
++ * wait is bounded by the caller's patience, not by anything else in this file,
++ * and a thumbnail that arrives late still arrives. */
++static const int64_t kAsyncBufferTimeOutUs = 10000000LL; // 10000 msec
+ static const size_t kRetryCount = 100; // must be >0
+ static const int64_t kDefaultSampleDurationUs = 33333LL; // 33ms
+ // For codec, 0 is the highest importance; higher the number lesser important.
