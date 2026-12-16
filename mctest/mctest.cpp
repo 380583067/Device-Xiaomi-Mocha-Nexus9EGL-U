@@ -14,10 +14,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
-int main(void) {
-    const char *path = "/sdcard/Movies/bars.mp4";
+int main(int argc, char **argv) {
+    const char *path = argc > 1 ? argv[1] : "/sdcard/Movies/bars.mp4";
     printf("== decode %s ==\n", path);
 
     /* The by-path variant answers UNSUPPORTED for a plain mp4 read as
@@ -74,12 +75,21 @@ int main(void) {
     printf("start -> %d\n", st);
     if (st != AMEDIA_OK) return 3;
 
-    /* Feed the whole file, drain as we go. */
+    /* Feed the whole file, drain as we go. Software decoding of formats this
+     * SoC has no hardware for is slow - a few frames a second - so the loop
+     * has a wall-clock deadline: a decoder making progress is still running
+     * when it expires, a wedged one is not, and the counts say which. */
     int frames = 0;
     int fed = 0;
     bool inputDone = false, outputDone = false;
     uint8_t buf[1 << 16];
+    const int kDeadlineSec = 300;
+    const int64_t startedAt = (int64_t)time(NULL);
     while (!outputDone && frames < 200) {
+        if ((int64_t)time(NULL) - startedAt >= kDeadlineSec) {
+            printf("deadline hit after %d frames\n", frames);
+            break;
+        }
         if (!inputDone) {
             ssize_t in = AMediaCodec_dequeueInputBuffer(c, 10000);
             if (in >= 0) {

@@ -149,14 +149,15 @@ Only the three quirks included above are recognized at this point:
             <Limit name="bitrate" range="1-62500000" />
             <Feature name="adaptive-playback" />
         </MediaCodec>
-        <MediaCodec name="OMX.Nvidia.h265.decode" type="video/hevc" rank="0x300" >
-            <Limit name="size" min="32x32" max="1920x1088" />
-            <Limit name="alignment" value="2x2" />
-            <Limit name="block-size" value="16x16" />
-            <Limit name="blocks-per-second" min="1" max="783360" />
-            <Limit name="bitrate" range="1-10000000" />
-            <Feature name="adaptive-playback" />
-        </MediaCodec>
+        <!-- [mocha 2026-12-16] No HEVC decoder on this SoC: the
+             OMX.Nvidia.h265.decode entry is removed. Tegra K1's decode
+             hardware has no HEVC support - that arrived with Tegra X1 - and
+             this component is a leftover from the Shield's shared blob set.
+             It is instantiated fine, so it wins the codec selection for every
+             HEVC stream, and then wedges: the decoder hangs with no error, no
+             frame, and no fallback, which surfaced as "some videos do not
+             play" in player apps. Without the entry, HEVC goes to the platform
+             software decoder (c2.android.hevc), which works. -->
         <MediaCodec name="OMX.Nvidia.mpeg2v.decode" type="video/mpeg2" rank="0x300" >
             <Limit name="size" min="32x32" max="3840x2176" />
             <Limit name="alignment" value="2x2" />

@@ -472,8 +472,25 @@ PRODUCT_COPY_FILES += \
 # rank attribute there is parsed with sscanf("%u%c"), i.e. decimal only.
 # rank="0x300" silently fails to parse and the component keeps its default rank -
 # exactly how the first attempt at this ended up changing nothing.
+# [mocha 2026-12-16] c2-poolmask is deliberately NOT set.
+#
+# It was 0xF0000 (ION|GRALLOC|BUFFERQUEUE|BLOB), carried from the Android 15
+# era where it kept the decoder output blocks reachable under BLAST. On
+# Android 16 that mask selects no allocator the software codec APEX can use:
+# every c2.android.* video decoder wedges on its first few buffers - measured,
+# a 320x180 HEVC file fed 4 samples and decoded 0 frames in 300 seconds - and
+# any player showing such a stream hangs. The same file at the platform
+# default (property unset) decodes all 75 samples into 76 frames.
+#
+# Verified across the matrix with the default: h264 Baseline/Main/High-1080p
+# (hardware OMX.Nvidia), VP8 (hardware) and HEVC 720p (software) all decode
+# completely; HEVC has no hardware on this SoC and plays through c2.android.
+#
+# ccodec=2 stays: it ranks c2.android.* first for encoders (screenrecord's
+# c2.android.avc.encoder) and keeps both codec families listed. swcodec=true
+# is what makes MediaCodecList sort candidates hardware-first, which is why
+# the NVIDIA hardware decoders win the races they can actually run.
 PRODUCT_PROPERTY_OVERRIDES += \
-    debug.stagefright.c2-poolmask=0xF0000 \
     debug.stagefright.ccodec=2 \
     debug.stagefright.omx_default_rank=768 \
     debug.stagefright.omx_default_rank.sw-other=100 \
