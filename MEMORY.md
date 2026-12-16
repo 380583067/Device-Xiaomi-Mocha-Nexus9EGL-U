@@ -1556,3 +1556,39 @@ user_rotation=1 → cur 仍 1536x2048（portrait）
 transform=IDENTITY，无法旋转。
 **修复方向**：HWC2 需增加 landscape display mode 或 layer rotation
 transform 支持 —— 非平凡改动。
+
+## 2026-12-16 下午 两个问题调查结果
+
+### 1. 屏幕旋转 —— ✅ 已确认正常工作
+```
+accelerometer_rotation=0 + user_rotation=1 →
+  mDisplayRotation=ROTATION_90
+  cur=2048x1536（横屏）
+  完美旋转！
+```
+**之前的误判**：测试时平板平放，加速度计报告"平放=保持竖屏"（正常行为）。
+关闭自动旋转后手动 user_rotation=1 立即旋转成功。
+**用户看到的"无法旋转"可能也是平放场景**。
+
+### 2. 反复重启卡开机动画 —— 🔴 已复现！第二次重启 USB 永久消失
+```
+第1次重启: boot 118s 完成，bootanim=stopped ✓
+第2次重启: USB 重新枚举（MI PAD 蓝牙模式）→ 112秒后 USB 永久断开
+           主机端 /sys/bus/usb/devices/2-1/ 消失
+           设备完全不可达（无 adb、无 USB 枚举）
+```
+**USB 时间线分析**：
+- 274868s: 设备重启后重新枚举为 MI PAD（idVendor=0955, idProduct=cf09）
+- 274980s: USB disconnect（+112秒 ≈ boot_completed 应设置的时间点）
+- 之后：主机端再未见过此设备
+
+**可能原因**：
+1. USB 控制器在 boot 动画完成时被关闭（电源管理竞态）
+2. Composer 崩溃导致 system_server 重启循环（USB 反复开关后最终死掉）
+3. 内核挂起但 USB 不再初始化（无 panic 回路因我们移除了看门狗）
+
+**注意**：我们之前移除了 mocha_boot_watchdog.sh（它设置 kernel.panic=30
+并提供15分钟超时重启到 recovery 的安全网）。移除后 boot 卡死就没有自动
+恢复手段了。但这可能需要重新评估——看门狗对无人值守场景有实际价值。
+
+**等待用户物理唤醒设备后**才能进一步调试。
