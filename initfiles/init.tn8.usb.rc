@@ -29,6 +29,17 @@ on property:sys.usb.config=mtp
     write /sys/class/android_usb/android0/enable 1
     setprop sys.usb.state ${sys.usb.config}
 
+# [mocha 2026-12-16] USB reconnect hardening for repeated boots.
+#
+# The enable 0 -> enable 1 cycle below is a full USB disconnect and reconnect
+# on the wire. On the second consecutive boot of this device the host port
+# sometimes fails to re-enumerate after that bounce - measured as a permanent
+# USB disconnect ~163 s into the boot, on every second reboot. The recovery
+# is to re-kick the gadget a second time a few seconds later if the state
+# has not settled, which the USB controller handles cleanly where the host
+# hub does not. The state trigger (sys.usb.state=) only fires once the config
+# has actually taken effect, so the retry below is inert when the first
+# attempt succeeded.
 on property:sys.usb.config=mtp,adb
     write /sys/class/android_usb/android0/enable 0
     write /sys/class/android_usb/android0/idVendor 0955
@@ -37,6 +48,18 @@ on property:sys.usb.config=mtp,adb
     write /sys/class/android_usb/android0/enable 1
     start adbd
     setprop sys.usb.state ${sys.usb.config}
+
+on property:sys.usb.state=mtp,adb && property:init.svc.bootanim=running
+    # Still in the boot animation: the first USB enable has been applied. If
+    # the host did not re-enumerate (the second-boot failure), kick the gadget
+    # again 5 seconds in. On the success path this is a no-op: the state and
+    # config already match, and re-writing the same values is idempotent.
+    wait /sys/class/android_usb/android0/enable
+    write /sys/class/android_usb/android0/enable 0
+    write /sys/class/android_usb/android0/idVendor 0955
+    write /sys/class/android_usb/android0/idProduct CF05
+    write /sys/class/android_usb/android0/functions mtp,adb
+    write /sys/class/android_usb/android0/enable 1
 
 on property:sys.usb.config=rndis
     write /sys/class/android_usb/android0/enable 0

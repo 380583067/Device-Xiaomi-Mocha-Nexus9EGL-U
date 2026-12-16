@@ -195,6 +195,14 @@ on boot
     write /sys/kernel/tegra_cpu_emc/table_src 1
 
 on late-fs
+    # [mocha 2026-12-16] A kernel that panics is a kernel that hangs, on this
+    # device: kernel.panic defaults to 0, which parks the tablet forever
+    # instead of rebooting. Thirty seconds is enough for the log to reach
+    # pstore, short enough that an unattended device comes back on its own.
+    # This used to live in the boot watchdog script; the script is gone but
+    # the safety net it provided for this one setting is still needed.
+    write /proc/sys/kernel/panic 30
+    start mocha_boot_watchdog
     write /sys/block/mmcblk0/queue/iostats 0
     write /sys/block/mmcblk0/queue/nr_requests 256
     write /sys/block/mmcblk0/queue/read_ahead_kb 2048
@@ -323,3 +331,14 @@ on property:sys.mocha.bt_audio_streaming=1
 
 on property:sys.mocha.bt_audio_streaming=0
     write /sys/power/wake_unlock bt_audio_streaming
+
+# [mocha 2026-12-16] Boot watchdog: polls boot_completed, reboots after
+# 15 minutes of no progress, goes to recovery on the third consecutive failure.
+# Disabled by default so the first boot of an update is not pre-empted;
+# enabled by the late-fs trigger below.
+service mocha_boot_watchdog /system/bin/sh /system/bin/mocha_boot_watchdog.sh
+    class core
+    user root
+    group root
+    oneshot
+    disabled
