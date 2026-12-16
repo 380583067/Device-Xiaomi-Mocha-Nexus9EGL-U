@@ -1288,3 +1288,34 @@ fed 60 samples, decoded 61 frames ✓ 依然完整工作
 1. 26 处诊断写点清除（SELinux 修复）
 2. 之前全部硬解修复 + swcodec=true 固化
 3. 合成效率 1，崩溃 0，电量 80% 全程稳定
+
+## 2026-12-16 上午 Clean 全量重编（用户指定 make clean + bacon -j13）
+
+### 过程
+```
+04:35 clean 完成，bacon -j13 开始（156411 目标）
+09:30 进度 97% 时进程被外部终止（无编译错误，无 OOM，锁文件残留）
+10:54 增量续编（97% 产物保留，无需重新 clean）
+11:09 Package Complete，EXIT=0
+=== 全程零编译报错 ===
+```
+产物：lineage-23.2-20261216-UNOFFICIAL-mocha.zip (819MB, 11:09)
+
+### 刷入后全项回归验证（全部通过）
+```
+硬件解码: OMX.Nvidia.h264.decode → 61 帧 ✓（clean 编译后依然完整）
+合成效率: 1 ✓
+崩溃:     0 ✓
+SELinux(hwc): 0 拒绝 ✓（诊断清理固化）
+流畅度:   50th 14ms（满 60fps），Janky 10% ✓
+保持唤醒: stay_on_while_plugged_in=7 ✓（防无人值守睡死，已设置）
+电量:     99%
+```
+
+### Clean 编译的意义
+验证了整个源码树从零编译无错误 —— 所有本会话的修改（shim、libstagefrighthw、
+mctest、HWC2 清理、vendor blob）在全新构建系统下自洽。
+
+### 平板深睡问题（无人值守）
+锁屏后 USB 控制器也休眠，主机端无法唤醒（authorized 开关/unbind/bind 均返回
+error -110）。解决：设备唤醒后已设置 stay_on_while_plugged_in=7（充电时保持唤醒）。
