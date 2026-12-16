@@ -1362,3 +1362,28 @@ hevc Main 720p    → c2.android.hevc 软解 126 帧 ✓
 myDV / 哈基米影视 / 乘风TV 已安装（com.github.mytv.dv /
 com.hisen.sidhad.vo / com.chenfengtv.tvbox）——
 本次修复后它们的 HEVC 流和软解回退应恢复可用。
+
+## 2026-12-16 下午 两项用户反馈复测（文件管理器安装 / SUW布局）
+
+### 1. 文件管理器安装卡死 —— 实测当前版本已正常
+完整复测（DocumentsUI Files → Download → tv3.apk）：
+```
+点击 APK → 未知来源警告(继续) → 更新确认(更新) → 应用已更新 ✓
+（乘风TV 成功更新安装，pm list 确认）
+```
+注意：PackageInstaller 的 InstallStart 只接受 content:// scheme，
+file:// 传参不解析（现代 Android 标准行为）—— 系统 Files 走 content:// 无问题。
+**判定**：该反馈来自旧版本（c2-poolmask 挂死 / swappiness=100 内存高压时代）。
+本会话修复后已恢复正常。
+
+### 2. 系统初始化 UI 跑出屏幕外 —— 判定为旋转修复前的遗留报告
+- SUW（org.lineageos.setupwizard）无 screenOrientation 锁定
+- sw600dp 布局正常（match_parent + weight），dimens 合理
+- SUW 在已初始化设备上自动退出，无法无损复现（需恢复出厂）
+- **判定**：本会话最早期修的就是"面板显示旋转的 Mi logo"（DC 扫描输出 vs SF）——
+  那个时代所有首启 UI（包括 SUW）都会旋转/越界显示。显示修复落地后的
+  构建不应再有此问题。请报告者在新版本上恢复出厂复测。
+
+### arttttt 树对照结论
+他没有 SUW/安装器的特殊处理 —— 两者都不是他修过的点。
+我们无需为这两项添加配置。
