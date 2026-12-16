@@ -1387,3 +1387,40 @@ file:// 传参不解析（现代 Android 标准行为）—— 系统 Files 走 
 ### arttttt 树对照结论
 他没有 SUW/安装器的特殊处理 —— 两者都不是他修过的点。
 我们无需为这两项添加配置。
+
+## 2026-12-16 下午 installclean 测试包（发给测试者）
+
+### 构建
+```
+make installclean → bacon -j13（13:37 完成，零错误）
+产物: lineage-23.2-20261216-UNOFFICIAL-mocha.zip (819MB)
+路径: /run/media/root/feifei/out-mocha-23.2/target/product/mocha/
+```
+
+### 包内验证（产物树抽查全部通过）
+```
+✓ 调试脚本已清除（watchdog/charger_dbg/renderer = 0 残留）
+✓ libaeabi_shim.so 在
+✓ libcuda.so 配套版（12066133）
+✓ media_codecs.xml 无 h265 条目
+✓ swcodec=true 属性在
+```
+
+### 刷入本机后冒烟测试（全绿）
+```
+1. H.264 硬解:    126 帧 ✓
+2. HEVC 软解:     126 帧 ✓
+3. 崩溃:          0 ✓
+4. 合成效率:      1 ✓
+5. 调试脚本残留:  0 ✓
+6. 电量:          90% ✓
+```
+
+### 给测试者的说明要点
+本包含本会话全部修复：
+- 硬件视频解码（fence/vsync/固件/组权限/shim/配套库五层）
+- "部分视频无法播放"修复（c2-poolmask + h265 移除）
+- 流畅度（GPU performance 804MHz + swappiness 60）
+- SELinux 噪音清理（HWC 诊断写点移除）
+- initfiles 调试脚本清理（watchdog/charger_dbg/renderer 移除）
+- 保持唤醒未固化（stay_on_while_plugged_in 是运行时设置，测试者自己开）
