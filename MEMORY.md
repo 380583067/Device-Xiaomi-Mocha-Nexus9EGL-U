@@ -1319,3 +1319,46 @@ mctest、HWC2 清理、vendor blob）在全新构建系统下自洽。
 ### 平板深睡问题（无人值守）
 锁屏后 USB 控制器也休眠，主机端无法唤醒（authorized 开关/unbind/bind 均返回
 error -110）。解决：设备唤醒后已设置 stay_on_while_plugged_in=7（充电时保持唤醒）。
+
+## 2026-12-16 中午 🏆🏆 "部分视频无法播放"根因修复（双重bug）
+
+### 两个独立 bug（都有实测矩阵证明）
+**Bug 1: c2-poolmask=0xF0000 把所有软解视频解码器锁死**
+```
+0xF0000（A15 遗留）: 320x180 HEVC 喂 4 样本、300 秒 0 帧 = 彻底挂死
+平台默认（不设）   : 同文件 75 样本 → 76 帧，正常速度
+0xFFFFFFFF / 0x20000: 也正常
+```
+0xF0000 是 A15 时代为 BLAST/bqId 加的 workaround，在 A16 上筛掉了软解 APEX
+所需的分配器 → C2 输出块拿不到 → 组件抱着输入缓冲停摆。
+**修复：从 mocha.mk 删除该属性（用平台默认）**
+
+**Bug 2: OMX.Nvidia.h265.decode 是 Shield 遗留，K1 无 HEVC 硬件**
+组件能实例化 → 每条 HEVC 流都选中它 → 挂死（无错误、无回退）。
+**修复：从 media/media_codecs.xml 移除该条目**（arttttt 的注释也证实
+libnvmmlite_video.so 里 HEVC 有 22 处引用但那是 X1 的能力，K1 没有）
+
+### 最终全矩阵（镜像默认配置，全部通过）
+```
+h264 Baseline 640 → OMX.Nvidia.h264.decode 硬解 126 帧 ✓
+h264 Main 720p    → OMX.Nvidia.h264.decode 硬解 126 帧 ✓
+h264 High 1080p   → OMX.Nvidia.h264.decode 硬解 126 帧 ✓
+vp8              → OMX.Nvidia.vp8.decode  硬解 126 帧 ✓
+hevc Main 720p    → c2.android.hevc 软解 126 帧 ✓
+真实播放验证: Glimpse 播 HEVC，画面 100% 非黑 517 色 ✓
+```
+
+### 调试方法论沉淀
+1. mctest 扩展: 支持 argv 文件参数 + 300 秒 wall-clock 截止
+   （区分"慢但在动"与"真挂死"—— 320x180 都 0 帧说明是挂死）
+2. logcat --pid=<swcodec pid> 看 APEX 进程自己的日志
+3. 运行时属性 A/B: c2-poolmask 是 property，无需重编直接测
+
+### 提交
+设备树 e1fd439（poolmask 移除 + h265 移除 + 完整注释）已推送
+镜像已刷入，poolmask=空 + h265=0 实测确认
+
+### TV 应用（用户装的三件）
+myDV / 哈基米影视 / 乘风TV 已安装（com.github.mytv.dv /
+com.hisen.sidhad.vo / com.chenfengtv.tvbox）——
+本次修复后它们的 HEVC 流和软解回退应恢复可用。
