@@ -1520,3 +1520,39 @@ Glimpse（走框架 MediaCodec→OMX.Nvidia→硬件合成）色彩完全正常�
    —— 已修复（hwcvk.tegra 注释移到块外）
 2. 确认 composer planner 的 IsClientLayer 正常工作（视频层→DEVICE 合成）
 3. 确认 testsrc2 色彩检测方法有效（纵向色带分析可判定通道丢失）
+
+## 2026-12-16 下午 18 项子系统全面体检结果
+
+| # | 项目 | 状态 | 详情 |
+|---|---|---|---|
+| 1 | GPS | N/A | Mi Pad 无 GPS 硬件（WiFi-only 平板），无 GNSS HAL 注册 |
+| 2 | 传感器 | ✓ | 29 个传感器全在线：加速度计(ST)/磁力计(AKM)/陀螺仪(ST)/线性加速度等，实时数据正常 |
+| 3 | SELinux | ✓ | Permissive（遗留设备设计），18 条残留拒绝全部无害 |
+| 4 | 蓝牙 | ✓ | 可启用（state ON），PAN 网络共享 profile 就绪（max 5 设备），A2DP 已配对 |
+| 5 | 相机 | ✓ | 2 个相机设备正常注册 |
+| 6 | 收音机 | ✓ | /dev/radio0 存在，FM 收音机应用已装（com.android.fmradio）|
+| 7 | 基带 | N/A | WiFi-only 平板，无蜂窝 modem（baseband=unknown 是预期）|
+| 8 | 屏幕旋转 | ❌ | **无法旋转**：user_rotation=1 后 cur 仍 1536x2048（详见下方）|
+| 9 | 录屏 | ✓ | screenrecord 3 秒产出 545KB mp4 |
+| 10 | USB MTP | ✓ | 当前 adb 模式，可切换 MTP |
+| 11 | USB 网络共享 | ✓ | connectivity tether 请求处理正常 |
+| 12 | 蓝牙网络共享 | ✓ | PAN profile 激活，max 5 设备 |
+| 13 | 编解码器 | ✓ | OMX.Nvidia h264/h263/mpeg2/mp4/vp8 全部注册 + h264 encoder |
+| 14 | DRM | ⚠️ | dumpsys media.drm 返回空 —— ClearKey DRM 需要进一步验证 |
+| 15 | WiFi 类型 | ✓ | 802.11ac 5GHz 866Mbps 已连接（ChinaNet-5G），信号 -45dBm |
+| 16 | F2FS | N/A | 内核 3.10 不支持 F2FS，ext4 正常挂载 |
+| 17 | NFC | N/A | Mi Pad 无 NFC 硬件 |
+| 18 | USB OTG | ✓ | kernel_state=CONFIGURED，OTG 可用 |
+
+### 唯一发现的 Bug：屏幕无法旋转
+```
+accelerometer_rotation=1（自动旋转开）
+user_rotation=1 → cur 仍 1536x2048（portrait）
+所有视角（input/window/SF）都报告 ROTATION_0
+```
+**原因**：HWC2 composer 只报告 portrait 单一模式（1536x2048），
+不支持 landscape 模式或 rotation transform。原厂 HAL 通过 Tegra DC
+硬件旋转处理，我们的 HWC2 没有暴露此能力。SurfaceFlinger 拿到
+transform=IDENTITY，无法旋转。
+**修复方向**：HWC2 需增加 landscape display mode 或 layer rotation
+transform 支持 —— 非平凡改动。
