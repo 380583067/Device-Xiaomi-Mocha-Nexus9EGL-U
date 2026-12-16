@@ -147,12 +147,6 @@ on charger
 
     # Charger mode has no logcat, no /data and no boot log, so this file is the
     # only record of what the charger did. exec_background, not exec: `exec`
-    # blocks init until the command returns, which would hold up everything
-    # after it (including the USB setup below) for the full 60 s the collector
-    # runs. Invoked through sh because PRODUCT_COPY_FILES installs 0644.
-    mkdir /cache 0770 system cache
-    mount ext4 /dev/block/platform/sdhci-tegra.3/by-name/CAC /cache noatime nosuid nodev
-    exec_background - root root -- /system/bin/sh /system/bin/charger_dbg.sh
 
     # Nothing here touches sys.usb.config.
     #

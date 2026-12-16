@@ -124,11 +124,6 @@ PRODUCT_COPY_FILES += \
     frameworks/av/services/audiopolicy/enginedefault/config/example/phone/audio_policy_engine_product_strategies.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_engine_product_strategies.xml \
     frameworks/av/services/audiopolicy/enginedefault/config/example/phone/audio_policy_engine_stream_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_engine_stream_volumes.xml
 
-# [mocha 2026-12-12] The boot watchdog. See the script for why: an unattended
-# device whose composer leaves the panel dark is otherwise unreachable.
-PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/initfiles/mocha_boot_watchdog.sh:system/bin/mocha_boot_watchdog.sh
-
 # [mocha 2026-12-14] GPU frequency governor setup; see the script for why.
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/initfiles/mocha_gpu_setup.sh:system/bin/mocha_gpu_setup.sh
@@ -258,11 +253,6 @@ PRODUCT_PACKAGES += \
 # Charging LED
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/initfiles/charger_led.sh:system/bin/charger_led.sh
-
-# Charger-mode evidence collector: charger mode has no logcat and no /data, so
-# what it writes to /cache/charger_dbg.txt is the only record (see the file).
-PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/initfiles/charger_dbg.sh:system/bin/charger_dbg.sh
 
 # DRM HAL
 PRODUCT_PACKAGES += \
@@ -683,9 +673,8 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml \
     frameworks/native/data/etc/android.software.app_widgets.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.app_widgets.xml
 
-# Seccomp
+# USSR trace setup.
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/initfiles/init.renderer.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.renderer.sh \
     $(LOCAL_PATH)/initfiles/ussr_setup.sh:/system/bin/ussr_setup.sh
 
 # [2026-11-27 release cleanup] the setup-wizard skip (mocha_provision) was
