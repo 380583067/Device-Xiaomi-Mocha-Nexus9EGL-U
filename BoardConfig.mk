@@ -367,7 +367,7 @@ TARGET_LD_SHIM_LIBS := \
 # Camera blob shim mapping - implemented but **disabled by default**. Why:
 # ----------------------------------------------------------------------------
 # What exists (all code is in tree, restore any time):
-#   camera/mocha_camera_shim.cpp      ABI forwarding for CameraMetadata/Fence/
+#   shims/mocha_camera_shim.cpp      ABI forwarding for CameraMetadata/Fence/
 #                                     SensorManager + libstdc++ iostream +
 #                                     NvPHSSetThrottle + the new NvRmSync API
 #   camera/stub_libcameraservice.cpp  empty stub, SONAME faked to libcameraservice.so

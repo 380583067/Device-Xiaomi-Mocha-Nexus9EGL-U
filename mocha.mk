@@ -217,7 +217,7 @@ PRODUCT_COPY_FILES += \
 # Fix (camera count = 0): the vendor blob camera.vendor.tegra.so fails to dlopen on
 # Android 14, missing 2 DT_NEEDED files and 9 Android C++ ABI symbols. The shim
 # approach is described in camera/Android.mk and the header of
-# camera/mocha_camera_shim.cpp. These fallback libraries go into the image:
+# shims/mocha_camera_shim.cpp. These fallback libraries go into the image:
 #     libcameraservice_mocha     -> builds libcameraservice_mocha.so with SONAME
 #                                   libcameraservice.so (empty stub)
 #     libpowerservice_client     -> PowerServiceClient ctor + sendPowerHint
@@ -845,14 +845,14 @@ PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI
 # [2026-12-02 sleep-death fix] The board can sleep-death in LP0 (screen dead, no
 # adb, power-button hold required). Hold the device out of deep suspend and keep
 # the CPUs clock-gated instead; gate with persist.sys.mocha_nosleep=0. See
-# rootfs/mocha_nosleep.sh for details.
+# initfiles/mocha_nosleep.sh for details.
 PRODUCT_COPY_FILES += \
-    device/xiaomi/mocha/rootfs/mocha_nosleep.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mocha_nosleep.rc \
-    device/xiaomi/mocha/rootfs/mocha_nosleep.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/mocha_nosleep.sh
+    device/xiaomi/mocha/initfiles/mocha_nosleep.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mocha_nosleep.rc \
+    device/xiaomi/mocha/initfiles/mocha_nosleep.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/mocha_nosleep.sh
 
 # [2026-12-07 display fix] persist.tegra.* properties cannot be set from
 # build.prop (property_service skips persist. entries); set them from init
 # after /data is mounted so gralloc never enters the FBC decompress path
-# that crashes the vendor composer. See rootfs/mocha_display.rc.
+# that crashes the vendor composer. See initfiles/mocha_display.rc.
 PRODUCT_COPY_FILES += \
-    device/xiaomi/mocha/rootfs/mocha_display.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mocha_display.rc
+    device/xiaomi/mocha/initfiles/mocha_display.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mocha_display.rc

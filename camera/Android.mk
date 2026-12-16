@@ -120,41 +120,7 @@ LOCAL_32_BIT_ONLY := true
 LOCAL_PROPRIETARY_MODULE := false
 include $(BUILD_SHARED_LIBRARY)
 
-# libmocha_camera_shim.so - CameraMetadata / Fence / SensorManager ABI forwarding
-include $(CLEAR_VARS)
-LOCAL_SRC_FILES := mocha_camera_shim.cpp
-# libcamera_client provides the const CameraMetadata members, libui provides
-# Fence::wait(int) and libsensor provides the parameterised SensorManager
-# constructor and createEventQueue.
-# Note: libcameraservice_mocha must NOT be listed in LOCAL_SHARED_LIBRARIES. ld
-# would write its SONAME (libcameraservice.so) into this library's NEEDED section,
-# and that name has no file, so the shim would fail to load itself. The shim
-# dlopens it explicitly from its constructor instead.
-LOCAL_SHARED_LIBRARIES := \
-    liblog \
-    libutils \
-    libui \
-    libcamera_client \
-    libsensor \
-    libdl
-LOCAL_C_INCLUDES := \
-    frameworks/native/libs/sensor/include \
-    system/core/libutils/include \
-    system/core/libcutils/include
-LOCAL_CFLAGS := -Wno-unused-parameter
-LOCAL_MODULE := libmocha_camera_shim
-LOCAL_MODULE_TAGS := optional
-LOCAL_32_BIT_ONLY := true
-LOCAL_PROPRIETARY_MODULE := false
-# A real dependency on libc++ is required (mocha_camera_shim_keepalive references
-# std::ios_base::Init), otherwise --as-needed drops libc++ from DT_NEEDED and the
-# blob's std:: symbols are unresolved again.
-#
-# -z global sets DF_1_GLOBAL in DT_FLAGS_1: bionic only lets a library into the
-# process's global group (symbols visible to other libraries) when it carries that
-# flag, which is what the camera blob's own dlopen of this shim relies on.
-LOCAL_LDFLAGS := -Wl,--no-as-needed -Wl,-z,global
-include $(BUILD_SHARED_LIBRARY)
+# The camera shim moved to shims/mocha_camera_shim.cpp
 
 # libbeautify.so - an ABI stub replacing the vendor beautify library under the same name
 #

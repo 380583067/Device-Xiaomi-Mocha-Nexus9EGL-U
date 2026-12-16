@@ -58,13 +58,3 @@ LOCAL_MULTILIB := 32
 include $(BUILD_SHARED_LIBRARY)
 
 
-# [mocha 2026-12-15] The float-conversion helpers the 2014 vendor blobs
-# reference (see aeabi_shim.cpp). Loaded into the codec service with
-# RTLD_GLOBAL by NVOMXPlugin's constructor so libcuda.so's relocations can
-# resolve them.
-include $(CLEAR_VARS)
-LOCAL_MODULE := libaeabi_shim
-LOCAL_SRC_FILES := aeabi_shim.cpp
-LOCAL_VENDOR_MODULE := true
-LOCAL_MULTILIB := 32
-include $(BUILD_SHARED_LIBRARY)
