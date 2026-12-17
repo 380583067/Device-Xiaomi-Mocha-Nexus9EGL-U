@@ -1625,3 +1625,34 @@ lineage-23.2-20261217-UNOFFICIAL-mocha.zip (10:04 构建)
 - "部分视频无法播放"修复（c2-poolmask + h265 移除）
 - 流畅度（GPU performance 804MHz + swappiness 60）
 - SELinux 噪音清理（HWC 诊断写点移除）
+
+## 2026-12-17 上午 DRM 调试 + libtsechdcp 风险
+
+### DRM 调试发现
+**Widevine DRM 工作在 Level 3（软件），Level 1 因文件损坏失败：**
+```
+W WVCdm: Could not load liboemcrypto.so. Falling back to L3.
+dlopen failed: "libtlk_secure_hdcp_up.so" has bad ELF magic: 0a0a0a0a
+```
+**根因：vendor 树里 3 个安全库是 HTML 文件（下载时拿到 GitHub 网页）：**
+- libtlk_secure_hdcp_up.so（85628B HTML → 22760B ELF）已替换 ✓
+- libtsec_wrapper.so（同样损坏）已替换 ✓
+- liboemcrypto.so（完全缺失）已从参考库添加 ✓
+- libtsechdcp.so（是有效 ELF 但版本不同）⚠️ 需要谨慎
+
+**替换后结果**：bad ELF 消失 → 变为 `cannot locate symbol NvTsecHdcpCreateSession`
+→ 参考版 libtlk_secure_hdcp_up.so 不引用此符号（0 引用），
+  但设备上的 libtsechdcp.so 也不导出它 → 版本不匹配
+
+### ⚠️ libtsechdcp.so 替换风险
+替换 libtsechdcp.so 后设备卡在 bootloader（cf09 USB 模式）。
+可能原因：TSEC 库在启动早期触发内核 panic，而 kernel.panic=30
+在 late-fs 才设置（太晚了）。**需要回滚 libtsechdcp.so。**
+
+### 已推送
+vendor @ 679b1d7（三个真实 ELF + blob 清单更新）
+
+### 待用户唤醒后
+1. 回滚 libtsechdcp.so（保留其他三个修复）
+2. 重测 Widevine：L1 是否可用
+3. 如 L1 仍不可用，L3 已在正常工作（大多数 SD/HD 足够）
