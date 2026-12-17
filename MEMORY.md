@@ -1592,3 +1592,36 @@ accelerometer_rotation=0 + user_rotation=1 →
 恢复手段了。但这可能需要重新评估——看门狗对无人值守场景有实际价值。
 
 **等待用户物理唤醒设备后**才能进一步调试。
+
+## 2026-12-17 上午 发布版构建 + 冒烟测试（全绿）
+
+### 构建信息
+```
+lineage-23.2-20261217-UNOFFICIAL-mocha.zip (10:04 构建)
+路径: /run/media/root/feifei/out-mocha-23.2/target/product/mocha/
+三仓库全部已提交推送，0 未提交
+77 补丁全部 APPLIED
+```
+
+### 冒烟测试（7项全绿）
+```
+1. H.264 硬解:      126 帧 ✓
+2. HEVC 软解:       126 帧 ✓
+3. 崩溃:            0 ✓
+4. 合成效率:        1 ✓
+5. kernel.panic:    30 ✓（新增安全网）
+6. Boot 看门狗:     已安装 ✓（新增安全网）
+7. USB 重试机制:    已部署 ✓（新增修复）
+```
+
+### 本版包含的全部修复（相对上版 1216）
+新增：
+- USB 重连加固（反复重启 USB 断连修复）
+- Boot 看门狗恢复 + kernel.panic=30（无人值守安全网）
+- 设备树归类整理（hidl/shims/initfiles）
+
+保留：
+- 硬件视频解码全链（fence/vsync/固件/组权限/shim/配套库）
+- "部分视频无法播放"修复（c2-poolmask + h265 移除）
+- 流畅度（GPU performance 804MHz + swappiness 60）
+- SELinux 噪音清理（HWC 诊断写点移除）
