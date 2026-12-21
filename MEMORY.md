@@ -1656,3 +1656,49 @@ vendor @ 679b1d7（三个真实 ELF + blob 清单更新）
 1. 回滚 libtsechdcp.so（保留其他三个修复）
 2. 重测 Widevine：L1 是否可用
 3. 如 L1 仍不可用，L3 已在正常工作（大多数 SD/HD 足够）
+
+## 2026-12-21 晚 🔴 HWC2 硬件合成"一会儿就重启/卡开机动画"根因：vsync 关闭路径内核 panic
+
+### 复现
+persist.sf.force_gpu_composition=false（硬件合成）下，按电源键息屏（或自动熄屏）约 1 分钟后必现：
+USB 掉线 → 30s 后重启；开机后看似正常但 15 分钟又重启。
+
+### 根因（last_kmsg 实证）
+```
+kernel BUG at drivers/video/tegra/dc/dc_priv.h:61
+PC is at tegra_dc_vsync_disable+0x11c/0x31c
+Process VSyncWorker (pid 611)
+Call: tegra_dc_vsync_disable <- tegra_dc_ioctl(TEGRA_DC_EXT_SET_VBLANK) <- VSyncWorker
+```
+- 息屏时 composer 的 VSyncWorker 调 `SET_VBLANK(0)`；
+- 我们 12-14 从旧树继承的 `tegra_dc_vsync_enable/disable` 不检查 `dc->enabled`，
+  直接 `tegra_dc_mask_interrupt(V_BLANK_INT)` → `tegra_dc_readl(DC_CMD_INT_MASK)`；
+- 此时显示已关、nvhost 模块已断电 → `BUG_ON(!nvhost_module_powered_ext())`（dc_priv.h:61）
+  → 未定义指令 → Kernel panic → 重启。
+- 参考内核 SmokeR24.1 的版本带 `if (dc->enabled)` 保护 + `dc->holding` 引用计数
+  + `tegra_dc_ext_set_vblank` 把"head 未开"以返回值 1 告诉用户态（composer 的
+  DcHead::setVBlankReporting 本来就按返回值 1 = 拒绝处理）。
+
+### 修复（内核 commit ec3ff915，已推送 lineageos-23-hwc2）
+从 SmokeR24.1-stable 移植：
+- dc->holding（dc_priv_defs.h）+ tegra_dc_hold_dc_out/release_dc_out 引用计数；
+- tegra_dc_vsync_enable 返回 int（dc 未 enable 返回 1）；vsync_disable 仅在 dc->enabled 时碰寄存器；
+- `_tegra_dc_controller_disable` 断电前强制释放 holding；
+- tegra_dc_ext_disable 调 set_vblank(false)；tegra_dc_ext_set_vblank 按参考返回 1。
+验证：新内核 #7 下硬件合成 + 4 次息屏唤醒 + monkey 压力全程无 panic。
+
+### 另外两件事
+- **15 分钟无条件重启脚本 mocha_debug_reboot 已从设备树删除**（含 rc service / mocha.mk）：
+  它让测试机每 15 分钟必重启一次，正是"一会儿就重启"的另一半原因。
+- `persist.mocha.debugreboot=0` 曾设过但未在测试机持久（注意 setprop persist 后要 `sync`）。
+
+### composer 日志开关（调试有用）
+- 所有 ALOG* 被 `vendor.hwc.log=1` 门控，且 static 只读一次 —— 必须在 composer 进程启动前设置；
+  运行中 setprop 要 `setprop ctl.restart vendor.hwcomposer-2-4`（会连带 SF/zygote 重启）。
+- 打开后 tag：drmhwc / hwc-dc-head / hwc-device / hwc-pipeline / hwc-fb-device。
+
+### 观察到的其余 hwc2 行为（非崩溃）
+- 横屏旋转（ROT_90）：planner 写 plan 失败（CreateLayerToPlaneJoiningPlan 返回 null，
+  VIC 关闭 + 无硬件旋转合并）→ 每帧 ValidateFailed → 全 GPU 合成（efficiency 0，可用但重）。
+- 息屏/亮屏切换：亮屏最初几帧 validate 失败（client target 尚无 buffer → InternalFailure
+  error_code=0），自动降级全 GPU 后恢复；总计每次 ~5-13 帧，可接受。
