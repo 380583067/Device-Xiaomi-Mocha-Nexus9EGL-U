@@ -124,12 +124,6 @@ PRODUCT_COPY_FILES += \
     frameworks/av/services/audiopolicy/enginedefault/config/example/phone/audio_policy_engine_product_strategies.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_engine_product_strategies.xml \
     frameworks/av/services/audiopolicy/enginedefault/config/example/phone/audio_policy_engine_stream_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_engine_stream_volumes.xml
 
-# [mocha 2026-12-17] DEBUGGING ONLY: unconditional 15-minute reboot timer.
-# Removes itself from the device on every user-facing build. See the script
-# header for why this exists and when to delete it.
-PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/initfiles/mocha_debug_reboot.sh:system/bin/mocha_debug_reboot.sh
-
 # [mocha 2026-12-16] Boot watchdog. kernel.panic=30 covers kernel panics
 # (in init.t124.rc); this covers every other way a boot can hang. Rebooted
 # into recovery on the third consecutive failure.

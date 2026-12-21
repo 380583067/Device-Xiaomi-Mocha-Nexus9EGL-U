@@ -203,7 +203,6 @@ on late-fs
     # the safety net it provided for this one setting is still needed.
     write /proc/sys/kernel/panic 30
     start mocha_boot_watchdog
-    start mocha_debug_reboot
     write /sys/block/mmcblk0/queue/iostats 0
     write /sys/block/mmcblk0/queue/nr_requests 256
     write /sys/block/mmcblk0/queue/read_ahead_kb 2048
@@ -338,16 +337,6 @@ on property:sys.mocha.bt_audio_streaming=0
 # Disabled by default so the first boot of an update is not pre-empted;
 # enabled by the late-fs trigger below.
 service mocha_boot_watchdog /system/bin/sh /system/bin/mocha_boot_watchdog.sh
-    class core
-    user root
-    group root
-    oneshot
-    disabled
-
-# [mocha 2026-12-17] DEBUGGING ONLY: unconditional 15-minute reboot.
-# Started unconditionally on late-fs. REMOVE WITH THE SCRIPT before any
-# user-facing build.
-service mocha_debug_reboot /system/bin/sh /system/bin/mocha_debug_reboot.sh
     class core
     user root
     group root
