@@ -1,0 +1,71 @@
+From: mocha <build@local>
+Date: Tue, 22 Dec 2026 20:05:00 +0800
+Subject: [PATCH] hwui: fall back to F_SEAL_WRITE on kernels without future-write
+
+The 3.10 kernel on this board does not know F_SEAL_FUTURE_WRITE (added in
+Linux 5.5), so the F_ADD_SEALS call in Bitmap.writeBlob fails with EINVAL
+whenever the parcel contains an immutable blob larger than the inline limit.
+Parcelable bitmap metadata such as the MediaSession artwork sent by VLC then
+throws "Could not copy bitmap to parcel blob".
+
+Try the existing F_SEAL_FUTURE_WRITE request first, and on EINVAL retry with
+F_SEAL_WRITE.  The old single-byte assembly patch did the same thing in
+libhwui.so; this is the source-level equivalent and keeps the upstream path on
+newer kernels.
+
+Change-Id: I6c2d4e8a1f3b5c7d9e0a2b4c6d8e0f1a3b5c7d9e
+---
+diff --git a/libs/hwui/jni/Bitmap.cpp b/libs/hwui/jni/Bitmap.cpp
+index 4ca72f00e..2dcdc47f6 100644
+--- a/libs/hwui/jni/Bitmap.cpp
++++ b/libs/hwui/jni/Bitmap.cpp
+@@ -6,6 +6,7 @@
+ #include <com_android_graphics_hwui_flags.h>
+ #endif
+ #include <fcntl.h>
++#include <errno.h>
+ #include <hwui/Bitmap.h>
+ #include <hwui/Paint.h>
+ #include <inttypes.h>
+@@ -795,17 +796,30 @@ static binder_status_t writeBlob(AParcel* parcel, uint64_t bitmapId, const SkBit
+                 return STATUS_NO_MEMORY;
+             }
+ 
+-            if (fcntl(fd, F_ADD_SEALS,
+-                      // Disallow growing / shrinking.
+-                      F_SEAL_GROW | F_SEAL_SHRINK
+-                      // If immutable, disallow writing.
+-                      // Use F_SEAL_FUTURE_WRITE instead of F_SEAL_WRITE to work around a bug in
+-                      // pre-6.7 kernels.
+-                      // There are no writable mappings made prior to this, so both seals are
+-                      // functionally equivalent.
+-                      // See: b/409846908#comment39
+-                      | (immutable ? F_SEAL_FUTURE_WRITE : 0))) {
+-                return STATUS_UNKNOWN_ERROR;
++            // Disallow growing / shrinking.
++            int seals = F_SEAL_GROW | F_SEAL_SHRINK;
++            if (immutable) {
++                // If immutable, disallow writing.
++                // Use F_SEAL_FUTURE_WRITE instead of F_SEAL_WRITE to work around a bug in
++                // pre-6.7 kernels. There are no writable mappings made prior to this, so
++                // both seals are functionally equivalent.
++                // See: b/409846908#comment39
++                //
++                // [mocha] Older kernels (such as the 3.10 kernel on this device) do not
++                // know F_SEAL_FUTURE_WRITE (Linux < 5.5) and reject the whole request
++                // with EINVAL. Fall back to F_SEAL_WRITE there so media metadata blobs
++                // can still be sent instead of failing with STATUS_UNKNOWN_ERROR.
++                seals |= F_SEAL_FUTURE_WRITE;
++            }
++            if (fcntl(fd, F_ADD_SEALS, seals) == -1) {
++                if (immutable && errno == EINVAL) {
++                    seals = (seals & ~F_SEAL_FUTURE_WRITE) | F_SEAL_WRITE;
++                    if (fcntl(fd, F_ADD_SEALS, seals) == -1) {
++                        return STATUS_UNKNOWN_ERROR;
++                    }
++                } else {
++                    return STATUS_UNKNOWN_ERROR;
++                }
+             }
+ 
+         } else {
