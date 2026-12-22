@@ -1,0 +1,16 @@
+# [mocha 2026-12-22] Runtime hang watchdog.
+#
+# The boot watchdog (mocha_boot_watchdog, defined in init.t124.rc) only
+# watches the window before sys.boot_completed. This service watches the
+# running system: a SurfaceFlinger that stops drawing, a system_server that
+# stops answering binder calls, or a splash screen that never ends would
+# otherwise leave the tablet stuck with nobody there to press the power key.
+#
+# The script captures the state of the device before rebooting, so the cause
+# can be read afterwards from /data/mocha_hang/freeze_<timestamp>/.
+#
+# Off switch: setprop persist.mocha.hangwatchdog 0
+service mocha_hang_watchdog /system/bin/sh /system/bin/mocha_hang_watchdog.sh
+    class late_start
+    user root
+    group root
