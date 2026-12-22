@@ -219,5 +219,16 @@ while true; do
         splash_count=0
     fi
 
+    # Self test: touch /data/mocha_hang/selftest to run the whole capture and
+    # reboot path once. It is the only way to prove on an unattended device
+    # that the recovery chain still works.
+    if [ -f /data/mocha_hang/selftest ]; then
+        rm -f /data/mocha_hang/selftest
+        log "selftest requested"
+        capture "selftest"
+        reboot_now
+        exit 0
+    fi
+
     sleep $INTERVAL
 done
