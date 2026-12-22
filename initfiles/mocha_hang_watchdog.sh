@@ -140,12 +140,15 @@ splash_count=0
 
 log "hang watchdog started (timeout ${TIMEOUT}s, interval ${INTERVAL}s, ${MAX_FAILS} consecutive failures)"
 
-# Keep the log of the previous boot when that boot did not finish. The file
-# the boot watchdog leaves behind (/data/mocha_boot_attempts) is the marker:
-# it is removed as soon as a boot completes. Without this the logs of a boot
-# that died are lost with the reboot, which is exactly the case that needs
-# to be looked at afterwards on an unattended device.
-if [ -f "$DIR/boot_last.log" ] && [ -f /data/mocha_boot_attempts ]; then
+# Keep the log of the previous boot when that boot did not finish. The
+# marker is the file this script writes once the system is up: if it is
+# missing when the watchdog starts, the previous boot never got that far and
+# its log is the interesting one. Without this the logs of a boot that died
+# are lost with the reboot, which is exactly the case that needs to be
+# looked at afterwards on an unattended device.
+if [ -f "$DIR/boot_ok" ]; then
+    rm -f "$DIR/boot_ok"
+elif [ -f "$DIR/boot_last.log" ]; then
     _old=$(date +%Y%m%d_%H%M%S)
     mv "$DIR/boot_last.log" "$DIR/boot_failed_$_old.log" 2>/dev/null &&
         log "previous boot did not finish, its log is now boot_failed_$_old.log"
@@ -175,6 +178,7 @@ done
 # A short grace period after boot: the launcher and the splash are still
 # settling and the first dumpsys calls can be slow.
 sleep 30
+touch "$DIR/boot_ok" 2>/dev/null
 log "system is up, watching for hangs"
 
 while true; do
