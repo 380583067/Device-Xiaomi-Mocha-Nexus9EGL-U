@@ -7,7 +7,7 @@
 > Device configuration for the **Xiaomi Mi Pad 1** (2014, codename `mocha`, board `TN8`).
 > Carried forward from Android 14 to Android 16, with native **HWC2 hardware
 > composition**, deep 3.10 kernel compatibility, 79 platform patches and an
-> unattended hang watchdog. The current stable build is **LineageOS 23.2
+> opt-in watchdogs (all automatic reboots disabled by default). The current stable build is **LineageOS 23.2
 > (Android 16)**, `lineage-23.2-20261221-UNOFFICIAL-mocha`.
 
 *Device picture from [arttttt/android_device_xiaomi_mocha1 (lineage-15.1)](https://github.com/arttttt/android_device_xiaomi_mocha1/blob/lineage-15.1/README.md).*
@@ -41,7 +41,7 @@ branches for the device, kernel and vendor repos. Every branch is pushed to
 | :------ | :-------- | :----------------- | :------------ | :------------ | :------------------ |
 | 14 | 21.0 | `lineageos-21-test` / `lineageos-21-hwc2` | `lineageos-21-test` / `lineageos-21-hwc2` | `lineageos-21-test` | Stable; full camera bring-up (AF regions, 720p recording, AWB/EXIF), HWC2 bring-up, exFAT/microSD, tmpfs shader JIT cache, `v21.0-20261126c` final |
 | 15 | 22.2 | `lineageos-22-test` | `lineageos-22-test` | `lineageos-22-test` | Stable; YUV→RGB fix for red/shifted video, cgroup v1 process groups, exFAT/NTFS microSD R/W, performance tile & floating ball, `v22.2-20261204` |
-| **16** | **23.2** | **`lineageos-23-hwc2`** (current stable) | `lineageos-23-hwc2` | `lineageos-23-hwc2` | **Actively maintained**; stable HWC2 hardware composition, vsync shutdown guard, safe GPU scaling, runtime hang watchdog, 79 active platform patches |
+| **16** | **23.2** | **`lineageos-23-hwc2`** (current stable) | `lineageos-23-hwc2` | `lineageos-23-hwc2` | **Actively maintained**; stable HWC2 hardware composition, vsync shutdown guard, safe GPU scaling, opt-in watchdogs (auto-reboot off by default), 79 active platform patches |
 
 > `lineageos-23-test` is used for experimental changes; `lineageos-2x-ebpf`
 > branches are legacy. Use `lineageos-23-hwc2` with its matching Release.
@@ -139,23 +139,31 @@ series systematically handles modern Android's assumptions about the kernel:
   short-video apps crashing during long playback, PackageManager parse cache
   invalidated on build change.
 
-### Unattended Hang Watchdog
+### Watchdogs (Disabled by Default)
 
-Two levels of protection for unattended operation:
+**No automatic reboot happens during normal use.** `kernel.panic=0`, neither
+watchdog service is started, and both scripts exit unless explicitly enabled.
+This guarantees the tablet never restarts on its own while the user is using it.
 
-| Script | Coverage |
-| :----- | :------- |
-| `mocha_boot_watchdog.sh` | Boot phase; waits for `sys.boot_completed=1`, reboots on timeout |
+Two optional watchdogs are shipped for supervised / unattended diagnostics and
+can be enabled on demand:
+
+| Script | Coverage (when enabled) |
+| :----- | :---------------------- |
+| `mocha_boot_watchdog.sh` | Boot phase; waits for `sys.boot_completed=1`, reboots after 15 min, goes to recovery after 4 consecutive failed boots |
 | `mocha_hang_watchdog.sh` / `.rc` | Runtime: probes `system_server` and `SurfaceFlinger` every 8 s (8 s timeout each); 3 consecutive failures = wedged; captures state to `/data/mocha_hang/freeze_<ts>/` (logcat, dmesg, meminfo, pressure, ps, ANR stacks), soft-reboots, then forces a reboot via `echo b > /proc/sysrq-trigger` after 15 s |
 
-Keeps a `boot_last.log` / `boot_dmesg.txt` snapshot per boot, and saves
-`boot_failed_<ts>.log` for incomplete boots. Selftest:
+Opt in (only while supervising the device):
 
 ```bash
-touch /data/mocha_hang/selftest      # run the full capture + reboot chain
-setprop persist.mocha.hangwatchdog 0 # disable the runtime watchdog (debugging)
+setprop persist.mocha.hangwatchdog 1; setprop ctl.start mocha_hang_watchdog
+setprop persist.mocha.bootwatchdog 1; setprop ctl.start mocha_boot_watchdog
+touch /data/mocha_hang/selftest      # run the full capture + reboot chain once
 cat /data/mocha_hang/watchdog.log    # view the log
 ```
+
+To disable again: `setprop persist.mocha.hangwatchdog 0` /
+`setprop persist.mocha.bootwatchdog 0`.
 
 ---
 
@@ -200,7 +208,8 @@ patches. New patches can be generated from project commits with
 | :------- | :------ |
 | `persist.sf.force_gpu_composition` | `false` = HWC2 hardware composition (default), `true` = full GPU |
 | `persist.mocha.gpu.governor=off` | skip `mocha_gpu_setup.sh` scaling (debugging; do not change governor arbitrarily) |
-| `persist.mocha.hangwatchdog` | `0` disables the runtime watchdog |
+| `persist.mocha.hangwatchdog` | `1` enables the runtime watchdog (default `0` = off) |
+| `persist.mocha.bootwatchdog` | `1` enables the boot watchdog (default `0` = off) |
 | `persist.tegra.compression` | `0` disables FBC compression (avoids corruption) |
 | `vendor.hwc.log` | set to `1` before composer start for `drmhwc` / `hwc-dc-head` logs |
 | `debug.re.yuv_*` | RenderEngine YUV upload debugging |
@@ -245,7 +254,8 @@ Output: `out/target/product/mocha/lineage-23.2-YYYYMMDD-UNOFFICIAL-mocha.zip` (~
 3. Install `lineage-23.2-20261221-UNOFFICIAL-mocha.zip` from TWRP.
 4. **Do not use `fastboot flash system`** — the bootloader hardcodes the stock
    640 MB partition size and rejects large images.
-5. First boot takes ~1–2 minutes; the watchdog guards against hangs afterwards.
+5. First boot takes ~1–2 minutes. No automatic reboot is configured; if the
+   device ever hangs, recover manually via TWRP.
 
 Current stable build:
 
