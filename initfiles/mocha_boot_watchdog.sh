@@ -1,17 +1,17 @@
 #!/system/bin/sh
-# [mocha 2026-12-16] Boot watchdog: if the device has not finished booting
-# after fifteen minutes, reboot. On the third consecutive failure, go to
-# recovery, which is reachable over adb when the main system is not.
+# [mocha 2026-12-24] Boot watchdog: DISABLED BY DEFAULT. It only runs when
+# persist.mocha.bootwatchdog=1 is set explicitly and this service is started,
+# so a normal user session never gets rebooted automatically.
 #
-# The kernel.panic=30 half of the safety net lives in init.t124.rc now;
-# this script handles the non-panicking hangs - a composer that never comes
-# up, a system_server that wedges before boot_completed, a USB controller
-# that parks the device with no console output. Without it those states are
-# permanent on an unattended tablet.
+# When enabled: if the device has not finished booting after fifteen minutes,
+# reboot. On the third consecutive failure, go to recovery, which is reachable
+# over adb when the main system is not. It handles the non-panicking hangs -
+# a composer that never comes up, a system_server that wedges before
+# boot_completed, a USB controller that parks the device with no console.
 #
-# Off switch: setprop persist.mocha.bootwatchdog 0
+# Opt in: setprop persist.mocha.bootwatchdog 1; setprop ctl.start mocha_boot_watchdog
 
-[ "$(getprop persist.mocha.bootwatchdog)" = "0" ] && exit 0
+[ "$(getprop persist.mocha.bootwatchdog)" = "1" ] || exit 0
 
 # Consecutive failed boots. Cleared the moment a boot finishes.
 COUNT_FILE=/data/mocha_boot_attempts

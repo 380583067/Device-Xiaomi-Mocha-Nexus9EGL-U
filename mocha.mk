@@ -124,16 +124,14 @@ PRODUCT_COPY_FILES += \
     frameworks/av/services/audiopolicy/enginedefault/config/example/phone/audio_policy_engine_product_strategies.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_engine_product_strategies.xml \
     frameworks/av/services/audiopolicy/enginedefault/config/example/phone/audio_policy_engine_stream_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_engine_stream_volumes.xml
 
-# [mocha 2026-12-16] Boot watchdog. kernel.panic=30 covers kernel panics
-# (in init.t124.rc); this covers every other way a boot can hang. Rebooted
-# into recovery on the third consecutive failure.
+# [mocha 2026-12-24] Watchdogs are shipped for opt-in use only; all automatic
+# reboots are disabled by default (kernel.panic=0, neither service started).
+# Set persist.mocha.bootwatchdog=1 / persist.mocha.hangwatchdog=1 and start the
+# service to enable them while supervising the device.
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/initfiles/mocha_boot_watchdog.sh:system/bin/mocha_boot_watchdog.sh
 
-# [mocha 2026-12-22] Runtime hang watchdog: watches the running system, not
-# just the boot. A SurfaceFlinger that stops drawing or a system_server that
-# stops answering would otherwise leave the tablet stuck until somebody walks
-# over to it. See initfiles/mocha_hang_watchdog.sh for the details.
+# [mocha 2026-12-24] Runtime hang watchdog (disabled by default).
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/initfiles/mocha_hang_watchdog.sh:system/bin/mocha_hang_watchdog.sh \
     $(LOCAL_PATH)/initfiles/mocha_hang_watchdog.rc:system/etc/init/mocha_hang_watchdog.rc

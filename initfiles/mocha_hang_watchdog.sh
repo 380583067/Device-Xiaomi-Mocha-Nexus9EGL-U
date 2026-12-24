@@ -13,7 +13,9 @@
 # the device is rebooted - a soft reboot, and if that does not take effect a
 # hard one through the sysrq path.
 #
-# Off switch: setprop persist.mocha.hangwatchdog 0
+# DISABLED BY DEFAULT: the script exits unless persist.mocha.hangwatchdog=1 is
+# set explicitly, so a normal user session is never rebooted automatically.
+# Opt in: setprop persist.mocha.hangwatchdog 1; setprop ctl.start mocha_hang_watchdog
 # Log: /data/mocha_hang/watchdog.log and /dev/kmsg (prefix mocha_hang_wd:)
 
 PROP=persist.mocha.hangwatchdog
@@ -37,7 +39,7 @@ log() {
     echo "mocha_hang_wd: $1" >> /dev/kmsg 2>/dev/null
 }
 
-[ "$(getprop $PROP)" = "0" ] && exit 0
+[ "$(getprop $PROP)" = "1" ] || exit 0
 
 # run_with_timeout <seconds> <command>
 # Returns 0 when the command finished in time, 1 otherwise.
@@ -182,7 +184,7 @@ touch "$DIR/boot_ok" 2>/dev/null
 log "system is up, watching for hangs"
 
 while true; do
-    [ "$(getprop $PROP)" = "0" ] && { log "disabled by property, exiting"; exit 0; }
+    [ "$(getprop $PROP)" = "1" ] || { log "disabled by property, exiting"; exit 0; }
 
     if run_with_timeout $TIMEOUT dumpsys activity activities; then
         fail_ss=0

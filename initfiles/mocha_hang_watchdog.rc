@@ -9,8 +9,10 @@
 # The script captures the state of the device before rebooting, so the cause
 # can be read afterwards from /data/mocha_hang/freeze_<timestamp>/.
 #
-# Off switch: setprop persist.mocha.hangwatchdog 0
+# Disabled by default so a normal user session is never rebooted automatically.
+# Opt in: setprop persist.mocha.hangwatchdog 1; setprop ctl.start mocha_hang_watchdog
 service mocha_hang_watchdog /system/bin/sh /system/bin/mocha_hang_watchdog.sh
     class late_start
     user root
     group root
+    disabled

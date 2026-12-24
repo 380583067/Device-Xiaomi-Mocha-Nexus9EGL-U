@@ -79,7 +79,9 @@ on init
     # create directory for mounting user calibration partition
     mkdir /mnt/usercalib 0771 system system
 
-    start watchdogd
+    # [mocha 2026-12-24] Do not start watchdogd: all automatic reboots are
+    # disabled by default so normal use is never interrupted.
+    # start watchdogd
 
     # Use Keymaster 0 HAL
     setprop ro.hardware.keystore tegra
