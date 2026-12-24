@@ -1,13 +1,15 @@
 # 小米平板 1（mocha）设备树 · LineageOS 14 → 16 适配
 
-![小米平板 1 / mocha · LineageOS 23.2 海报](images/mocha-poster.png)
+## Device Picture
+
+![小米平板 1 产品图](images/mocha-poster.png)
 
 > **Xiaomi Mi Pad 1（2014，codename `mocha` / 板型 `TN8`）** 的社区 LineageOS 设备配置。
 > 从 Android 14 一路适配到 Android 16，包含原生 **HWC2 硬件合成**、3.10 老内核深度兼容、
 > 79 项平台补丁与无人值守看门狗。当前稳定版为 **LineageOS 23.2（Android 16）**，
 > 编译代号 `lineage-23.2-20261221-UNOFFICIAL-mocha`。
 
-*海报与下方设备图片中的小米平板 1 产品图参考自 [arttttt/android_device_xiaomi_mocha1（lineage-15.1）](https://github.com/arttttt/android_device_xiaomi_mocha1/blob/lineage-15.1/README.md)。*
+*产品图参考自 [arttttt/android_device_xiaomi_mocha1（lineage-15.1）](https://github.com/arttttt/android_device_xiaomi_mocha1/blob/lineage-15.1/README.md)。*
 
 ---
 
@@ -25,10 +27,6 @@
 | 电池 | 5197 mAh |
 | 尺寸 | 221 × 126 × 9.2 mm |
 | 其它 | 前后摄像头、FM 收音机（V4L2）、BCM4354 Wi-Fi / 蓝牙、Marvell sd8897 组合 |
-
-## Device Picture
-
-![小米平板 1 正反面产品图](images/mi-pad-1-official.jpg)
 
 ---
 
