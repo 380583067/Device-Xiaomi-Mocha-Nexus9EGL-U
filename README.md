@@ -262,7 +262,7 @@ and [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Known Issues
 
-1. **Red-tinted video in some Flutter / ES3 external-texture apps (e.g. 追剧达人)**:
+1. **Red-tinted video in some Flutter / ES3 external-texture apps (e.g. Zhuiju Daren, com.okbyrk.zjdr.darena)**:
    the 343.00 GL stack lacks `GL_OES_EGL_image_external_essl3`, and the 361.00
    GL stack belongs to a different NVIDIA driver generation (it aborts with
    `stack corruption detected` on the Dargons10 kernel). A layered ABI backport
