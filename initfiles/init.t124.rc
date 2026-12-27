@@ -339,3 +339,19 @@ service mocha_boot_watchdog /system/bin/sh /system/bin/mocha_boot_watchdog.sh
     oneshot
     disabled
 
+
+# [mocha 2026-12-27] Early-boot stall evidence collector. Starts at
+# post-fs-data, exits silently once sys.boot_completed=1 arrives within 90 s,
+# and otherwise dumps the stuck state to /data/mocha_hang and asks the kernel
+# for blocked-task and stack dumps (which stay in ramoops and can be read as
+# /proc/last_kmsg from TWRP after a power cycle). It never reboots the device.
+# Off switch: setprop persist.mocha.bootstall 0
+service mocha_boot_stall /system/bin/sh /system/bin/mocha_boot_stall.sh
+    class core
+    user root
+    group root
+    oneshot
+    disabled
+
+on post-fs-data
+    start mocha_boot_stall

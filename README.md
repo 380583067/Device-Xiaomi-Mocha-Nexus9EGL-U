@@ -165,6 +165,17 @@ cat /data/mocha_hang/watchdog.log    # view the log
 To disable again: `setprop persist.mocha.hangwatchdog 0` /
 `setprop persist.mocha.bootwatchdog 0`.
 
+#### Early-Boot Stall Probe
+
+`mocha_boot_stall.sh` is a pure diagnostic that never reboots. It starts at
+`post-fs-data` and exits as soon as `sys.boot_completed=1` arrives (normally
+well under 60 s). If a boot is still stuck on the boot logo 90 s later, it
+writes `ps`, per-process kernel stacks and `dmesg` to
+`/data/mocha_hang/boot_stall_<ts>_<n>.log`, and asks the kernel for blocked-task
+and stack dumps (`sysrq w/t/m`), which land in ramoops and can be read from
+TWRP as `/proc/last_kmsg` after a power cycle. Disable with
+`setprop persist.mocha.bootstall 0`.
+
 ---
 
 ## Patch Series & Usage

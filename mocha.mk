@@ -140,6 +140,11 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/initfiles/mocha_gpu_setup.sh:system/bin/mocha_gpu_setup.sh
 
+# [mocha 2026-12-27] Early-boot stall evidence collector (diagnostic only,
+# never reboots; off with persist.mocha.bootstall=0).
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/initfiles/mocha_boot_stall.sh:system/bin/mocha_boot_stall.sh
+
 # Bluetooth
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/bluetooth/bt_vendor.conf:system/etc/bluetooth/bt_vendor.conf \
