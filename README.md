@@ -6,7 +6,7 @@
 
 > Device configuration for the **Xiaomi Mi Pad 1** (2014, codename `mocha`, board `TN8`).
 > Carried forward from Android 14 to Android 16, with native **HWC2 hardware
-> composition**, deep 3.10 kernel compatibility, 81 platform patches and an
+> composition**, deep 3.10 kernel compatibility, 82 platform patches and an
 > optional opt-in watchdogs (all automatic reboots disabled by default). The current stable build is **LineageOS 23.2
 > (Android 16)**, `lineage-23.2-20261227-UNOFFICIAL-mocha`.
 
@@ -41,7 +41,7 @@ branches for the device, kernel and vendor repos. Every branch is pushed to
 | :------ | :-------- | :----------------- | :------------ | :------------ | :------------------ |
 | 14 | 21.0 | `lineageos-21-test` / `lineageos-21-hwc2` | `lineageos-21-test` / `lineageos-21-hwc2` | `lineageos-21-test` | Stable; full camera bring-up (AF regions, 720p recording, AWB/EXIF), HWC2 bring-up, exFAT/microSD, tmpfs shader JIT cache, `v21.0-20261126c` final |
 | 15 | 22.2 | `lineageos-22-test` | `lineageos-22-test` | `lineageos-22-test` | Stable; YUV→RGB fix for red/shifted video, cgroup v1 process groups, exFAT/NTFS microSD R/W, performance tile & floating ball, `v22.2-20261204` |
-| **16** | **23.2** | **`lineageos-23-hwc2`** (current stable) | `lineageos-23-hwc2` | `lineageos-23-hwc2` | **Actively maintained**; stable HWC2 hardware composition, vsync shutdown guard, safe GPU scaling, opt-in watchdogs (auto-reboot off by default), 81 active platform patches |
+| **16** | **23.2** | **`lineageos-23-hwc2`** (current stable) | `lineageos-23-hwc2` | `lineageos-23-hwc2` | **Actively maintained**; stable HWC2 hardware composition, vsync shutdown guard, safe GPU scaling, opt-in watchdogs (auto-reboot off by default), 82 active platform patches |
 
 > `lineageos-23-test` is used for experimental changes; `lineageos-2x-ebpf`
 > branches are legacy. Use `lineageos-23-hwc2` with its matching Release.
@@ -186,7 +186,7 @@ LineageOS platform sources cannot live in this repository, so every change
 Changes **inside** `kernel/xiaomi/mocha`, `device/xiaomi/mocha` and
 `vendor/xiaomi/mocha` are ordinary Git commits and come in with `repo sync`.
 
-The Android 16 series has **81 active patches, all APPLIED, 0 CONFLICT**; 20
+The Android 16 series has **82 active patches, all APPLIED, 0 CONFLICT**; 20
 `.patch.pending` (written for 22.2, need reworking on 23.2) and 35 `.patch.ref`
 (legacy-device references; enabling all of them stops at the bootloader) are
 parked. Six active patches already live in project history and are skipped by

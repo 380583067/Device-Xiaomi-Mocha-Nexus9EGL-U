@@ -1,0 +1,25 @@
+From: mocha <build@local>
+Subject: [PATCH] version: use the local date for the build number
+
+LineageOS stamps build numbers from date -u, so every build made between
+00:00 and 08:00 CST carries the previous UTC day. Today that produced two
+different 20261227 packages (one before midnight, one after), which makes
+the release name and the artefacts ambiguous. Our builds are all made in
+CST; stamp them with the local date.
+---
+diff --git a/config/version.mk b/config/version.mk
+index 7b7e646..732c79b 100644
+--- a/config/version.mk
++++ b/config/version.mk
+@@ -2,9 +2,9 @@ PRODUCT_VERSION_MAJOR = 23
+ PRODUCT_VERSION_MINOR = 2
+ 
+ ifeq ($(LINEAGE_VERSION_APPEND_TIME_OF_DAY),true)
+-    LINEAGE_BUILD_DATE := $(shell date -u +%Y%m%d_%H%M%S)
++    LINEAGE_BUILD_DATE := $(shell date +%Y%m%d_%H%M%S)
+ else
+-    LINEAGE_BUILD_DATE := $(shell date -u +%Y%m%d)
++    LINEAGE_BUILD_DATE := $(shell date +%Y%m%d)
+ endif
+ 
+ # Set LINEAGE_BUILDTYPE from the env RELEASE_TYPE, for jenkins compat
