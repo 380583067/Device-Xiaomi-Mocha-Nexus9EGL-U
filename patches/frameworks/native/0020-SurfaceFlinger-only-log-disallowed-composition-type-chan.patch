@@ -1,0 +1,34 @@
+From: mocha <build@local>
+Subject: [PATCH] SurfaceFlinger: only log disallowed composition type changes
+
+OutputLayer::detectDisallowedCompositionTypeChange() marks the transitions
+the HWC device must not request in "result" (DEVICE/SOLID_COLOR -> CLIENT,
+CURSOR -> ...), and then logs when "!result" - i.e. exactly for the legal
+ones. A validator that promotes a layer from CLIENT to DEVICE during a
+transition therefore produced one ALOGE per layer per frame: measured on
+this tablet 6500+ lines in 10 minutes while swiping the notification shade
+or animating between apps, the single largest log source while the system
+was already slow. The 19.1 display stack logs none of it.
+
+Log when the transition is actually disallowed.
+---
+diff --git a/services/surfaceflinger/CompositionEngine/src/OutputLayer.cpp b/services/surfaceflinger/CompositionEngine/src/OutputLayer.cpp
+index c9fde21..36072d7 100644
+--- a/services/surfaceflinger/CompositionEngine/src/OutputLayer.cpp
++++ b/services/surfaceflinger/CompositionEngine/src/OutputLayer.cpp
+@@ -969,7 +969,14 @@ void OutputLayer::detectDisallowedCompositionTypeChange(Composition from, Compos
+             break;
+     }
+ 
+-    if (!result) {
++    /* [mocha 2026-12-28] The condition used to be inverted: every *valid*
++     * change the device is allowed to request (CLIENT -> DEVICE, which the
++     * validator makes once per layer per frame while a layer animates) was
++     * logged as an error, and the disallowed ones (DEVICE -> CLIENT) were
++     * ignored. 60 fps x several layers of ALOGE flooded logd on this tablet,
++     * while the reference 19.1 display stack logs none of it. Log only the
++     * transitions the validator actually must not request. */
++    if (result) {
+         ALOGE("[%s] Invalid device requested composition type change: %s (%d) --> %s (%d)",
+               getLayerFE().getDebugName(), to_string(from).c_str(), static_cast<int>(from),
+               to_string(to).c_str(), static_cast<int>(to));

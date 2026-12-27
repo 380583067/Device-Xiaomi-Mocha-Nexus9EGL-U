@@ -1,0 +1,42 @@
+From: mocha <build@local>
+Subject: [PATCH] camera: disable the unused hwbinder provider wrapper
+
+The device manifest declares android.hardware.camera.provider@2.4
+legacy/0 as a passthrough HAL, so cameraserver loads camera.tegra.so
+in-process and enumerates both cameras without this service. The service
+nevertheless carries "class hal" and no "disabled": init starts it at
+boot, its registration fails the VINTF check, the process exits 0 and init
+restarts it every 5 s for the whole uptime. Each cycle costs a process
+spawn, a camera HAL dlopen and a HIDL allocator open (~300 ms CPU) and
+floods logd with ~200 MochaCameraHAL lines, while the 19.1 reference boots
+a single persistent provider instead.
+
+Mark the service disabled + oneshot so it is not started by class hal and
+is never respawned.
+---
+diff --git a/camera/provider/2.4/default/android.hardware.camera.provider@2.4-service.rc b/camera/provider/2.4/default/android.hardware.camera.provider@2.4-service.rc
+index f7ac9f8..6b72e20 100644
+--- a/camera/provider/2.4/default/android.hardware.camera.provider@2.4-service.rc
++++ b/camera/provider/2.4/default/android.hardware.camera.provider@2.4-service.rc
+@@ -1,6 +1,21 @@
++# [mocha 2026-12-28] The camera on this device is declared as a *passthrough*
++# HAL in the device manifest (android.hardware.camera.provider@2.4 legacy/0,
++# transport passthrough): cameraserver loads camera.tegra.so in-process and
++# sees both cameras. Nothing needs this hwbinder wrapper.
++#
++# Because it still carries "class hal" and no "disabled", init starts it at
++# boot; registration then fails ("... must be in VINTF manifest in order to
++# register/get"), the process exits 0, and init restarts it every 5 s forever.
++# Each cycle spawns a process, dlopens the camera HAL and opens the HIDL
++# allocator, ~300 ms of CPU and ~200 log lines every 5 s - the second largest
++# log source on the tablet after a SurfaceFlinger bug. Disabled + oneshot so
++# it is only ever started if someone explicitly asks for it, and never
++# respawned.
+ service vendor.camera-provider-2-4 /vendor/bin/hw/android.hardware.camera.provider@2.4-service
+     interface android.hardware.camera.provider@2.4::ICameraProvider legacy/0
+     class hal
++    disabled
++    oneshot
+     user cameraserver
+     group audio camera input drmrpc
+     ioprio rt 4
