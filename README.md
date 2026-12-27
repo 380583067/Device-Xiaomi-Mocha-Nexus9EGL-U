@@ -8,7 +8,7 @@
 > Carried forward from Android 14 to Android 16, with native **HWC2 hardware
 > composition**, deep 3.10 kernel compatibility, 82 platform patches and an
 > optional opt-in watchdogs (all automatic reboots disabled by default). The current stable build is **LineageOS 23.2
-> (Android 16)**, `lineage-23.2-20261227-UNOFFICIAL-mocha`.
+> (Android 16)**, `lineage-23.2-20261228-UNOFFICIAL-mocha`.
 
 *Device picture from [arttttt/android_device_xiaomi_mocha1 (lineage-15.1)](https://github.com/arttttt/android_device_xiaomi_mocha1/blob/lineage-15.1/README.md).*
 
@@ -262,7 +262,7 @@ Output: `out/target/product/mocha/lineage-23.2-YYYYMMDD-UNOFFICIAL-mocha.zip` (~
 1. Boot to TWRP (`adb reboot recovery`) and back up `boot` / `data`.
 2. Upgrading from Android 14 / 15 to 16 needs **no data wipe** (a full backup is
    still recommended); for other ROMs, wipe system / data / cache.
-3. Install `lineage-23.2-20261227-UNOFFICIAL-mocha.zip` from TWRP.
+3. Install `lineage-23.2-20261228-UNOFFICIAL-mocha.zip` from TWRP.
 4. **Do not use `fastboot flash system`** — the bootloader hardcodes the stock
    640 MB partition size and rejects large images.
 5. First boot takes ~1–2 minutes; the first boot after a flash can take up to
@@ -274,9 +274,9 @@ Current stable build:
 
 | Field | Value |
 | :---- | :---- |
-| File | `lineage-23.2-20261227-UNOFFICIAL-mocha.zip` |
-| Size | 818,023,686 bytes (781 MiB) |
-| SHA256 | `68f576cba54d31700540ef4341486d93d69cb8e927f16c11562fc6680409e847` |
+| File | `lineage-23.2-20261228-UNOFFICIAL-mocha.zip` |
+| Size | 818,021,126 bytes (781 MiB) |
+| SHA256 | `4d463be67d5f9beb0cefc49dc988db531b76e5678f3f4c4da227ffaad0ba0fb8` |
 
 See [Releases](https://github.com/380583067/Device-Xiaomi-Mocha-Nexus9EGL-U/releases)
 and [`CHANGELOG.md`](CHANGELOG.md).
