@@ -8,7 +8,7 @@
 > Carried forward from Android 14 to Android 16, with native **HWC2 hardware
 > composition**, deep 3.10 kernel compatibility, 79 platform patches and an
 > optional opt-in watchdogs (all automatic reboots disabled by default). The current stable build is **LineageOS 23.2
-> (Android 16)**, `lineage-23.2-20261224-UNOFFICIAL-mocha`.
+> (Android 16)**, `lineage-23.2-20261227-UNOFFICIAL-mocha`.
 
 *Device picture from [arttttt/android_device_xiaomi_mocha1 (lineage-15.1)](https://github.com/arttttt/android_device_xiaomi_mocha1/blob/lineage-15.1/README.md).*
 
@@ -262,19 +262,21 @@ Output: `out/target/product/mocha/lineage-23.2-YYYYMMDD-UNOFFICIAL-mocha.zip` (~
 1. Boot to TWRP (`adb reboot recovery`) and back up `boot` / `data`.
 2. Upgrading from Android 14 / 15 to 16 needs **no data wipe** (a full backup is
    still recommended); for other ROMs, wipe system / data / cache.
-3. Install `lineage-23.2-20261224-UNOFFICIAL-mocha.zip` from TWRP.
+3. Install `lineage-23.2-20261227-UNOFFICIAL-mocha.zip` from TWRP.
 4. **Do not use `fastboot flash system`** — the bootloader hardcodes the stock
    640 MB partition size and rejects large images.
-5. First boot takes ~1–2 minutes. No automatic reboot is configured; if the
-   device ever hangs, recover manually via TWRP.
+5. First boot takes ~1–2 minutes; the first boot after a flash can take up to
+   ~4 minutes while odsign re-signs the system artifacts. No automatic reboot is
+   configured; if the device ever hangs, recover manually via TWRP and capture
+   `/proc/last_kmsg` and `/data/mocha_hang/boot_stall_*.log`.
 
 Current stable build:
 
 | Field | Value |
 | :---- | :---- |
-| File | `lineage-23.2-20261224-UNOFFICIAL-mocha.zip` |
-| Size | 819,230,507 bytes (781 MiB) |
-| SHA256 | `4844e192ded862d91181652df93f3ddfa0ee25268242fb67a25ebaa3647ff40d` |
+| File | `lineage-23.2-20261227-UNOFFICIAL-mocha.zip` |
+| Size | 818,023,686 bytes (781 MiB) |
+| SHA256 | `68f576cba54d31700540ef4341486d93d69cb8e927f16c11562fc6680409e847` |
 
 See [Releases](https://github.com/380583067/Device-Xiaomi-Mocha-Nexus9EGL-U/releases)
 and [`CHANGELOG.md`](CHANGELOG.md).
